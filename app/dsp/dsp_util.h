@@ -29,10 +29,12 @@ static inline float sat(float x)         /* tanh, within 2.5 % */
     q = x * x;
     return x * (27.0f + q) / (27.0f + 9.0f * q);
 }
-static inline float pole(float seconds, float rate) { return 1.0f - fm_expf(-1.0f / (seconds * rate)); }
-static inline float pole_hz(float hz) { return 1.0f - fm_expf(-FM_TWO_PI * hz / AU_SR); }
-static inline float mtof(float m) { return 440.0f * fm_exp2f((m - 69.0f) * (1.0f / 12.0f)); }
-static inline float db2lin(float db) { return fm_exp2f(db * 0.16609640f); }
+/* (one copy each: the engine's RAM is 32 KB, and these run a few times a block) */
+#define ONCE static __attribute__((noinline, unused))
+ONCE float pole(float seconds, float rate) { return 1.0f - fm_expf(-1.0f / (seconds * rate)); }
+ONCE float pole_hz(float hz) { return 1.0f - fm_expf(-FM_TWO_PI * hz / AU_SR); }
+ONCE float mtof(float m) { return 440.0f * fm_exp2f((m - 69.0f) * (1.0f / 12.0f)); }
+ONCE float db2lin(float db) { return fm_exp2f(db * 0.16609640f); }
 static inline float lin2db(float x) { return x < 1e-9f ? -180.0f : 6.0205999f * fm_log2f(x); }
 static inline float noise(uint32_t *s)   /* -1 .. 1 */
 {
@@ -46,10 +48,11 @@ static inline float saw(float ph, float dt)   /* band-limited (polyBLEP) */
     else if (ph > 1.0f - dt) { t = (ph - 1.0f) / dt; v -= t * t + t + t + 1.0f; }
     return v;
 }
+static inline float rnd01(uint32_t *s) { return 0.5f + 0.5f * noise(s); }
 /* a state-variable band-pass (trapezoidal) */
 typedef struct { float a, b; } svf_t;
 typedef struct { float a1, a2, a3; } svfc_t;
-static void svf_set(svfc_t *c, float hz, float q)
+ONCE void svf_set(svfc_t *c, float hz, float q)
 {
     float g = fm_tanf(FM_PI * hz / AU_SR);
     c->a1 = 1.0f / (1.0f + g * (g + 1.0f / q));

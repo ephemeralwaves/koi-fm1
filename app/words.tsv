@@ -1,5 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # url: https://example.com/aureole-fm1/words/
 # words for a screen reader: the text on the screen <TAB> what to say
-AUREOLE	aureole
+KOI	koy
 USB IN	USB input
+HIRA	hira joshi
+PENTA	pentatonic
+MAJ	major
+MIN	minor
+PENT	pentatonic

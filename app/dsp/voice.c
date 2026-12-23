@@ -1,0 +1,177 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The voice changer. A voice is sung again from itself, pitch-synchronously: grains two periods long are taken from the
+ * voice lately and laid down at the new pitch's spacing. How far apart they are laid is the pitch; how fast each is read
+ * is the size of the throat (the formants). So the two move apart: a giant, not a slowed-down tape. */
+
+#define RMASK (AU_RING - 1)
+#define PS_GR 6                          /* grains at once, a voice */
+#define PS_N 8                           /* 0 .. 2: the koi; 3 .. 7: the choir of the held keys */
+#define PS_LEAD 3
+#define HANN_N 256
+static int16_t *vring;
+static uint32_t vw;                      /* the ring's write count at the block's start */
+static float hann[HANN_N + 1];
+static uint32_t vseed = 0x1D872B41u;
+
+typedef struct { float age, dage, ph, dph, g; int32_t on; } gr_t;
+typedef struct {
+    gr_t gr[PS_GR];
+    float age;                           /* the last grain's start, samples before now */
+    float wait;                          /* samples until the next grain */
+    float gl, gr_, pan_l, pan_r;         /* the gains now */
+} ps_t;
+static ps_t ps[PS_N];
+
+static inline float ring_at(uint32_t w, float age)
+{
+    int32_t a = (int32_t)age;
+    float f = age - (float)a;
+    float x0 = (float)vring[(w - (uint32_t)a) & RMASK], x1 = (float)vring[(w - (uint32_t)a - 1u) & RMASK];
+    return (x0 + (x1 - x0) * f) * (1.0f / 16384.0f);
+}
+
+/* n samples of one voice, added to l and r: pin the period in the ring, pout the one to sing, fr the formants' ratio,
+ * late: how long ago (samples) the voice it sings from was */
+static void ps_run(ps_t *v, float *l, float *r, int32_t n, float pin, float pout, float fr, float tl, float tr, float late, int32_t frozen)
+{
+    const float inc = frozen ? 0.0f : 1.0f, amin = (fr > 1.0f ? 2.0f * pin * (1.0f - 1.0f / fr) : 0.0f) + 4.0f + (float)n * (1.0f - inc) + late;
+    const float dl = (tl - v->gl) / (float)n, dr = (tr - v->gr_) / (float)n;
+    const float norm = fm_clampf(fm_sqrtf(pout * fr / pin), 0.45f, 1.5f);
+    float gl = v->gl, gr = v->gr_;
+    int32_t i, k;
+    if (gl < 1e-4f && gr < 1e-4f && tl < 1e-4f && tr < 1e-4f) {
+        for (k = 0; k < PS_GR; k++) v->gr[k].on = 0;
+        v->gl = v->gr_ = 0;
+        v->age += inc * (float)n;
+        if (v->age > 8000.0f) v->age = 0;
+        return;
+    }
+    for (i = 0; i < n; i++) {
+        float s = 0;
+        v->age += inc;
+        v->wait -= 1.0f;
+        if (v->wait <= 0.0f) {
+            float m = (v->age - amin) / pin, a;
+            int32_t q = (int32_t)m;
+            v->wait += pout;
+            if (v->wait < 1.0f) v->wait = pout;
+            if (m < 0) q--;
+            a = v->age - (float)q * pin;     /* a whole number of periods on: the grains stay in step */
+            if (a > AU_RING - 8000.0f || a < 0) a = amin;
+            v->age = a;
+            if (frozen) a += pin * (float)(int32_t)(rnd01(&vseed) * 7.99f);   /* (a frozen vowel still breathes) */
+            for (k = 0; k < PS_GR; k++)
+                if (!v->gr[k].on) {
+                    gr_t *g = &v->gr[k];
+                    g->on = 1;
+                    g->age = a;
+                    g->dage = inc - fr;
+                    g->ph = 0;
+                    g->dph = fr * HANN_N / (2.0f * pin);
+                    g->g = norm;
+                    break;
+                }
+        }
+        for (k = 0; k < PS_GR; k++) {
+            gr_t *g = &v->gr[k];
+            if (!g->on) continue;
+            s += ring_at(vw + (frozen ? 0u : (uint32_t)i), g->age + 1.0f) * hann[(int32_t)g->ph] * g->g;
+            g->age += g->dage;
+            g->ph += g->dph;
+            if (g->ph >= HANN_N || g->age < -0.5f) g->on = 0;
+        }
+        gl += dl;
+        gr += dr;
+        l[i] += s * gl;
+        r[i] += s * gr;
+    }
+    v->gl = tl;
+    v->gr_ = tr;
+}
+
+/* free grains, for the pixie's twinkling (fast, short) and the ghost's memory (backwards, long) */
+#define FG_N 8
+static struct { float age, dage, ph, dph, gl, gr; int32_t on; } fg[FG_N];
+static float fg_wait;
+static void sparks(float *l, float *r, int32_t n, float twinkle, float memory)
+{
+    static const float RATE[4] = {2, 2, 3, 4};
+    int32_t i, k;
+    fg_wait -= (float)n;
+    if (fg_wait <= 0 && (E.presence > 0.05f || memory > 0.05f) && twinkle + memory > 0.02f) {
+        for (k = 0; k < FG_N && fg[k].on; k++) {}
+        if (k < FG_N) {
+            float pan = rnd01(&vseed), len, rate, g;
+            if (twinkle >= memory) {
+                len = 2200.0f + 3600.0f * rnd01(&vseed);
+                rate = RATE[(int32_t)(rnd01(&vseed) * 3.99f)];
+                fg[k].age = len * (rate - 1.0f) + 200.0f + 7000.0f * rnd01(&vseed);
+                g = twinkle * (rate > 2.5f ? 0.6f : 0.9f);
+                fg_wait = AU_SR * (0.03f + 0.09f * rnd01(&vseed));
+            } else {
+                len = 13000.0f + 2500.0f * rnd01(&vseed);
+                rate = -1.0f;
+                fg[k].age = 300.0f;
+                g = memory * 0.8f;
+                fg_wait = AU_SR * (0.22f + 0.2f * rnd01(&vseed));
+            }
+            fg[k].dage = 1.0f - rate;
+            fg[k].ph = 0;
+            fg[k].dph = HANN_N / len;
+            fg[k].gl = g * sin1(0.25f * (1.0f - pan));
+            fg[k].gr = g * sin1(0.25f * pan);
+            fg[k].on = 1;
+        }
+    }
+    for (k = 0; k < FG_N; k++) {
+        if (!fg[k].on) continue;
+        for (i = 0; i < n; i++) {
+            float s = ring_at(vw + (uint32_t)i, fg[k].age + 1.0f) * hann[(int32_t)fg[k].ph];
+            l[i] += s * fg[k].gl;
+            r[i] += s * fg[k].gr;
+            fg[k].age += fg[k].dage;
+            fg[k].ph += fg[k].dph;
+            if (fg[k].ph >= HANN_N || fg[k].age < 0 || fg[k].age > AU_RING - 400) { fg[k].on = 0; break; }
+        }
+    }
+}
+
+/* the ghost: the mouth's shape on breath. Bands of the voice open the same bands of noise */
+#define WB 9
+static svf_t wa[WB], wn[WB];
+static svfc_t wc[WB];
+static float we[WB];
+static void whisper(const float *mic, float *l, float *r, int32_t n, float g)
+{
+    const float ea = pole(0.012f, AU_SR);
+    int32_t i, k;
+    if (g < 0.001f) return;
+    for (k = 0; k < WB; k++) {
+        const float gg = g * (2.0f + 0.35f * (float)k), pl = (k & 1) ? 1.0f : 0.6f, pr = (k & 1) ? 0.6f : 1.0f;
+        float e = we[k];
+        for (i = 0; i < n; i++) {
+            float a = svf_bp(&wa[k], &wc[k], mic[i]), b;
+            e += (fm_fabsf(a) - e) * ea;
+            b = svf_bp(&wn[k], &wc[k], noise(&vseed)) * e * gg;
+            l[i] += b * pl;
+            r[i] += b * pr;
+        }
+        we[k] = e;
+    }
+}
+
+static void voice_init(int16_t *ring)
+{
+    static const float HZ[WB] = {260, 420, 680, 1050, 1600, 2350, 3400, 4900, 7000};
+    int32_t i;
+    vring = ring;
+    for (i = 0; i < AU_RING; i++) ring[i] = 0;
+    for (i = 0; i <= HANN_N; i++) { float s = sin1(0.5f * (float)i / HANN_N); hann[i] = s * s; }
+    for (i = 0; i < WB; i++) svf_set(&wc[i], HZ[i], 3.2f);
+}
+static void ring_put(const float *mic, int32_t n)
+{
+    int32_t i;
+    for (i = 0; i < n; i++)
+        vring[(vw + (uint32_t)i) & RMASK] = (int16_t)(int32_t)(fm_clampf(mic[i], -1.99f, 1.99f) * 16384.0f);
+}

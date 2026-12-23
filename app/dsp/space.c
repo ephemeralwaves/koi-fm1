@@ -7,13 +7,14 @@
 #define LINE_FS 4.0f                     /* a line's full scale */
 #define TO_LINE (32767.0f / LINE_FS)
 #define FROM_LINE (LINE_FS / 32767.0f)
+typedef struct { float mix, decay, damp, shimmer, size, mod, mic, width; } space_t;
 static int16_t *lines, *shim_buf;
 static float fdl[AU_LINES], flfo[AU_LINES], fpos[AU_LINES], sh_ph, sh_hp, sh_lp, sh_fb, pre_l, pre_r;
 static int32_t fw, sh_w, space_on;
 static const float FLEN[AU_LINES] = {1557, 1617, 1491, 1422, 1277, 1356, 1188, 1116};
 static const float FRATE[AU_LINES] = {0.11f, 0.13f, 0.17f, 0.19f, 0.23f, 0.07f, 0.29f, 0.31f};
 
-static void space_run(float *l, float *r, const float *mic, int32_t n, const au_sound_t *s)
+static void space_run(float *l, float *r, const float *mic, int32_t n, const space_t *s)
 {
     const float scale = (0.55f + s->size * 2.6f) * AU_SR / 48000.0f, t60 = 2.0f + s->decay * s->decay * 58.0f;
     const float dc = pole_hz(1500.0f + (1.0f - s->damp) * (1.0f - s->damp) * 12000.0f), mod = s->mod * 14.0f * AU_SR / 48000.0f;
@@ -98,21 +99,19 @@ static void space_run(float *l, float *r, const float *mic, int32_t n, const au_
     }
 }
 
-static float dc_l, dc_r, lim_env, fade, hush_g = 1;
+static float dc_l, dc_r, lim_env, fade;
 static void master_run(const au_ctl_t *c, float *l, float *r, int32_t *out, int32_t n)
 {
-    const float g = db2lin(c->out_db), ceil = 0.89f, att = pole(0.001f, AU_SR), rel = pole(0.25f, AU_SR), fa = pole(1.2f, AU_SR);
-    float peak = 0, h0 = hush_g, dh;
+    const float g = db2lin(c->out_db + 3.0f), ceil = 0.85f, att = pole(0.001f, AU_SR), rel = pole(0.2f, AU_SR), fa = pole(0.15f, AU_SR);
+    float peak = 0;
     int32_t i;
-    hush_g += ((c->hush ? 0.0f : 1.0f) - hush_g) * pole(c->hush ? 1.5f : 0.8f, AU_SR / (float)n);
-    dh = (hush_g - h0) / (float)n;
     for (i = 0; i < n; i++) {
-        float a = l[i], b = r[i], m, k = g * (h0 + dh * (float)i);
-        dc_l += (a - dc_l) * 0.0004f;
-        dc_r += (b - dc_r) * 0.0004f;
+        float a = l[i], b = r[i], m, k;
+        dc_l += (a - dc_l) * 0.0015f;
+        dc_r += (b - dc_r) * 0.0015f;
         fade += (1.0f - fade) * fa;
-        a = (a - dc_l) * k * fade;
-        b = (b - dc_r) * k * fade;
+        a = (a - dc_l) * g * fade;
+        b = (b - dc_r) * g * fade;
         m = fm_maxf(fm_fabsf(a), fm_fabsf(b));
         lim_env += (m - lim_env) * (m > lim_env ? att : rel);
         k = (lim_env > ceil ? ceil / lim_env : 1.0f) * 1.05f;

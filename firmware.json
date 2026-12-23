@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "id": "aureole",
-  "name": "aureole",
+  "id": "koi",
+  "name": "koi",
   "author": "after zvenson",
   "license": "GPL-3.0-only",
-  "tagline": "a room that plays itself",
-  "description": "A listening drone machine: a microphone on a USB sound card hears the room, and every sound strikes a bell from a slowly moving chord, in a vast reverb. A port of HALO's CHIMES engine.",
+  "tagline": "a pond that sings with you",
+  "description": "A live voice instrument: a microphone on a USB sound card is the ear of a koi pond. Six koi change your voice, the keys drop water notes and turn your humming into a choir, and loops grow as lily pads.",
   "tags": ["ambient", "experimental"],
   "source": "https://github.com/zvenson/halo",
   "hardware": {
@@ -13,5 +13,5 @@
     "flash": ["856014", "B36014"],
     "features": ["usb-audio-in", "usb-audio-out", "usb-midi-host", "screen-reader"]
   },
-  "credits": "A port of HALO by Sven Trogus (zvenson). Built on fm1-base and felucca-bsp; USB sound card input from murmur, after JIANT FM."
+  "credits": "Ears and reverb after HALO by Sven Trogus (zvenson). Built on fm1-base and felucca-bsp; USB sound card input from murmur, after JIANT FM."
 }

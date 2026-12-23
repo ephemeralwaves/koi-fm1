@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-only
-# Build Aureole: app/build/AUREOLE.fwsc, or with --host the simulator (app/build/host/aureole_host),
+# Build Aureole: app/build/koi.fwsc, or with --host the simulator (app/build/host/koi_host),
 # or with --web the browser version (app/build/emu; then tools/play.py). --web needs Emscripten in HALO_FM1/emsdk.
 # Linux x86-64 (WSL). HALO_FM1 (default ~/halo-fm1) holds jieli/toolchain, sdk and venv (Python with Pillow).
 set -e

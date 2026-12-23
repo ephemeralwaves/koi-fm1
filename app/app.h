@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Aureole: the app's half of the contract with fm1-base (device/unity.c, host/plat_host.c). */
+/* KOI: the app's half of the contract with fm1-base (device/unity.c, host/plat_host.c). */
 #pragma once
 #include <stdint.h>
 #include "plat.h"
 
-#define APP_NAME "AUREOLE"
-#define APP_SPLASH_RGB RGB(150, 225, 255)
+#define APP_NAME "KOI"
+#define APP_SPLASH_RGB RGB(244, 236, 221)
 #define APP_PALETTE 2u                   /* cyan */
 #define APP_BLOCK 256u                   /* frames per audio block: 5.8 ms */
 #define APP_CANVAS_PX (240u * 80u)
