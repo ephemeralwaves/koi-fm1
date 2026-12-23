@@ -1,0 +1,23 @@
+# Aureole's build settings (platform/fm1-base/tools/build.py; tools/build.sh runs it)
+name = "AUREOLE"
+id_prefix = "FM-1_97"          # package identity: dev FM-1_9700
+usb_manufacturer = "aureole"
+usb_product = "AUREOLE FM-1"
+o2 = ["dsp/aureole.c"]
+o2_cflags = ["-fno-builtin"]   # (no memcpy / memset made from a loop: the engine runs from RAM and may not call the flash)
+ir_pass = "../tools/ram_engine.py"
+words = "words.tsv"
+usb_host = true                # OPTIONS' INPUT: the port as a host, for a USB sound card (patched BSP)
+usb_audio_in = true
+usb_audio_out = true           # a computer plays into the FM-1; the same path carries the sound card's input
+usb_audio_split = true
+usb_audio_out_name = "aureole In"
+usb_audio_in_name = "aureole Out"
+usb_serial = true
+tagline = "a room that plays itself"
+repo = "https://github.com/zvenson/halo"   # (the original: this port is not published)
+licence = "GPL-3.0-only"
+credits = "A port of HALO by Sven Trogus (zvenson). Built on fm1-base and felucca-bsp; USB sound card input from murmur, after JIANT FM."
+author = "after zvenson"
+description = "A listening drone machine: a microphone on a USB sound card hears the room, and every sound strikes a bell from a slowly moving chord, in a vast reverb. A port of HALO's CHIMES engine."
+tags = ["ambient", "experimental"]
