@@ -14,7 +14,7 @@ static au_status_t ST;
 typedef struct { float st, fr, g, pan, late; } sung_t;   /* semitones, throat, level, side, seconds behind you */
 typedef struct {                         /* a koi: up to three sung voices, and its own magic */
     sung_t v[PS_LEAD];
-    float tune, whisper, harp, twinkle, memory, sub, drive, flutter, buzz, far, slow, vib;
+    float tune, whisper, harmony, twinkle, memory, sub, drive, flutter, buzz, far, slow, vib, hall;
 } koi_t;
 #define KOI_F (sizeof(koi_t) / sizeof(float))
 static const koi_t KOI[V_N] = {
@@ -22,19 +22,26 @@ static const koi_t KOI[V_N] = {
     {{{12, 1.42f, 0.75f, -0.25f, 0}, {19, 1.6f, 0.22f, 0.6f, 0}, {0, 1, 0, 0, 0}}, 0.6f, 0, 0, 0.9f, 0, 0, 0, 0.1f, 0, 0, 0},
     /* STONE: a giant, too slow to keep up: it drags the voice out behind you */
     {{{-12, 0.66f, 0.8f, 0, 0.05f}, {-19, 0.58f, 0.28f, 0, 0.05f}, {0, 1, 0, 0, 0}}, 0, 0, 0, 0, 0, 0.5f, 0.6f, 0, 0, 0.1f, 1},
-    /* HARP: humming plucks strings */
-    {{{0, 1.0f, 0.42f, 0, 0}, {12, 1.1f, 0.12f, 0.4f, 0}, {0, 1, 0, 0, 0}}, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0},
+    /* SIREN: two more sing with you, a third and a fifth above, always in key; they come in as a note is held */
+    {{{0, 1.0f, 0.6f, 0, 0}, {4, 1.03f, 0.62f, -0.75f, 0.025f}, {7, 1.05f, 0.55f, 0.75f, 0.045f}}, 0.5f, 0, 1, 0, 0, 0, 0, 0, 0, 0.12f, 0, 0.4f},
     /* GHOST: your own voice from across the water, soft and dark, coming back from both shores */
     {{{0, 1.0f, 0.5f, 0, 0.09f}, {0.05f, 0.97f, 0.36f, -0.7f, 0.31f}, {-0.05f, 0.95f, 0.26f, 0.7f, 0.53f}}, 0, 0.1f, 0, 0, 0.12f, 0, 0, 0, 0, 1, 0},
     /* TWINS: you, then one twin says it again on the left, then the other on the right */
     {{{0, 1.0f, 0.72f, 0, 0}, {0.07f, 1.06f, 0.62f, -0.85f, 0.27f}, {-0.07f, 0.94f, 0.34f, 0.85f, 0.54f}}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-    /* BUTTERFLY: a bowed edge and a violin's vibrato: a note begins straight, then the pitch rocks and the loudness barely */
-    {{{0, 1.12f, 0.85f, 0, 0}, {12, 1.25f, 0.28f, 0, 0}, {0, 1, 0, 0, 0}}, 0.3f, 0, 0, 0, 0, 0, 0, 0.2f, 0.55f, 0, 0, 1},
+    /* QUEEN MOTH: a cello: a big dark body, a round bow, a second player softly behind; a note begins straight, then the
+     * pitch rocks and the loudness barely. (No voice above yours and no raw edge: they screech) */
+    {{{0, 0.94f, 0.85f, -0.15f, 0}, {0, 0.88f, 0.22f, 0.6f, 0.045f}, {0, 1, 0, 0, 0}}, 0.3f, 0, 0, 0, 0, 0, 0, 0.12f, 0.35f, 0.5f, 0, 1},
+    /* LOON: silent while you sing; its own voice comes when you have stopped (loon.c) */
+    {{{0, 1.0f, 0, 0, 0}, {0, 1, 0, 0, 0}, {0, 1, 0, 0, 0}}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.4f, 0, 0},
+    /* AURORA: your own voice, made large: itself in the middle, as it is, and a copy on each side, a little late and
+     * drifting, as two more takes would (aurora(): the sound itself, not sung again: that has a rasp); a hall round them.
+     * (These three are for FREEZE alone) */
+    {{{0.07f, 1.02f, 0.3f, -0.8f, 0.018f}, {-0.08f, 0.97f, 0.3f, 0.8f, 0.031f}, {0, 0.9f, 0.24f, 0, 0.009f}}, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
 };
 static koi_t kn;                         /* the koi now, swimming toward the one chosen */
-static float k_voice, k_depth, k_rip, k_glow, sung = 57, flut_ph, buzz_ph, sub_ph, buzz_lp, rain_wait, harp_wait;
-static float harp_note, arp_note;
-static int32_t started, arp_left, arp_step, last_snap;
+static float k_voice, k_depth, k_rip, k_glow, sung = 57, flut_ph, buzz_ph, sub_ph, buzz_lp, buzz_lp2, rain_wait;
+static float harm[2] = {4, 7}, harm_in;  /* the siren's two, semitones over you; how far they have come in */
+static int32_t started, last_snap;
 static uint32_t ev_r, kseed = 0xA511E9B3u;
 
 #define CH_N (PS_N - PS_LEAD)
@@ -45,8 +52,10 @@ static uint32_t ch_age;
 static float vh_note[VH], vh_sung[VH];
 static uint8_t vh_on[VH];
 static uint32_t vh_w;
+static float lite_s;
 static float slow_late, far_l, far_r, far_l2, far_r2;
 
+void au_lite(int32_t on) { lite = on; }  /* from the audio interrupt, before au_process */
 void au_init(const au_mem_t *m)
 {
     int32_t i;
@@ -61,15 +70,17 @@ void au_init(const au_mem_t *m)
 }
 
 static int32_t instr, instr_was = -1;
-/* a note of the instrument chosen; the HARP koi's own is a string */
+/* a note of the instrument chosen */
+static int32_t instr_heard, instr_seq = -1;                  /* the one chosen; a looped note's own */
 ONCE void play(const au_ctl_t *c, float note, float vel, int32_t held)
 {
-    if (instr == IN_STRINGS || (instr == IN_WATER && c->kind == V_HARP)) pluck(note, vel);
-    else ring(instr, note, vel, held);
+    const int32_t in = instr_seq >= 0 ? instr_seq : instr_heard;
+    if (in == IN_STRINGS) pluck(note, vel);
+    else ring(in, note, vel, held);
 }
 /* the note looper: what you sing or play for so many bars comes round again, on the instrument of the moment. Beats, not
  * seconds: it follows TEMPO */
-static struct { float at, len, left; int32_t note, now, out; } sq[AU_NOTES];
+static struct { float at, len, left; int32_t note, now, out, in; } sq[AU_NOTES];
 static int32_t sq_n, sq_state;
 static uint32_t sq_seen;
 static float sq_beat, sq_bpb;            /* the place; beats a sample */
@@ -82,6 +93,7 @@ ONCE void sq_note(int32_t note, int32_t on, float late)    /* late: it began so 
         sq[sq_n].at = fm_maxf(0, sq_beat - late * sq_bpb);
         sq[sq_n].len = sq[sq_n].left = 0;
         sq[sq_n].out = 0;
+        sq[sq_n].in = instr_heard;       /* it keeps the sound it was made with */
         sq[sq_n].note = sq[sq_n].now = note;
         sq_n++;
         return;
@@ -119,7 +131,7 @@ ONCE void key_event(const au_ctl_t *c, int32_t note, int32_t down)
 static uint8_t held[HELD], down[HELD];   /* down: still under a finger */
 static int32_t nheld, arp_was, arp_i, arp_on = -1, arp_gate;
 static float arp_t;
-static void held_event(const au_ctl_t *c, uint32_t e)
+ONCE void held_event(const au_ctl_t *c, uint32_t e)
 {
     int32_t note = (int32_t)(e & 127u), i, j, any = 0;
     for (i = 0; i < nheld; i++) any |= down[i];
@@ -138,13 +150,13 @@ static void held_event(const au_ctl_t *c, uint32_t e)
         }
     }
 }
-static void arp_off(const au_ctl_t *c)
+ONCE void arp_off(const au_ctl_t *c)
 {
     if (arp_on >= 0) key_event(c, arp_on, 0);
     arp_on = -1;
     ST.arp_note = 0;
 }
-static void arp_run(const au_ctl_t *c, int32_t n)
+ONCE void arp_run(const au_ctl_t *c, int32_t n)
 {
     static const float DIV[AD_N] = {1, 0.5f, 1.0f / 3.0f, 0.25f, 1.0f / 6.0f, 0.125f};
     int32_t i, j, k;
@@ -207,21 +219,25 @@ ONCE float chord_up(float note, int32_t steps, int32_t kind)
     while (steps > 0 && g++ < 48) { m++; if (in_chord(m, kind)) steps--; }
     return (float)m;
 }
-/* the answer's note j: up from the one you sang, or down to it, or up and down again */
-ONCE float chord_at(const au_ctl_t *c, int32_t kind, int32_t j)
+/* ANSWER: so many notes to each of yours, 0 .. 8; and how loud, how far apart (half way: 1) */
+ONCE int32_t ans_n(const au_ctl_t *c) { return (int32_t)(fm_clampf(c->answer, 0, 1) * 8.0f + 0.99f); }
+ONCE float ans_vel(const au_ctl_t *c) { return (0.7f + 0.6f * fm_clampf(c->answer, 0, 1)) * c->drops; }
+ONCE float ans_gap(const au_ctl_t *c) { return 1.6f - 1.2f * fm_clampf(c->answer, 0, 1); }
+/* the answer's note j of n: up from the one you sang, or down to it, or up and down again */
+ONCE float chord_at(const au_ctl_t *c, int32_t kind, int32_t j, int32_t n)
 {
-    const int32_t n = (int32_t)fm_clampf(c->count + 0.5f, 1, 8), top = n / 2;
+    const int32_t top = n / 2;
     j %= n;
     if (c->fall > 1.5f) j = j <= top ? j : 2 * top - j;
     else if (c->fall > 0.5f) j = n - 1 - j;
     return chord_up((float)(60 + (cr_root + 120) % 12), j, kind);
 }
-static void sq_quiet(void)
+ONCE void sq_quiet(void)
 {
     int32_t i;
     for (i = 0; i < sq_n; i++) { if (sq[i].left > 0) ring_off(sq[i].now + 128); sq[i].left = 0; }
 }
-static void sq_run(const au_ctl_t *c, int32_t chord, float fn)
+ONCE void sq_run(const au_ctl_t *c, int32_t chord, float fn)
 {
     static const float BEATS[4] = {4, 8, 16, 32};
     const float len = BEATS[(int32_t)(fm_clampf(c->bars, 0, 3) + 0.5f)], d = fn * sq_bpb, b0 = sq_beat;
@@ -255,7 +271,9 @@ static void sq_run(const au_ctl_t *c, int32_t chord, float fn)
                     sq[i].now = (int32_t)(chord && cr_root ? chord_up(n - 6.0f, up, chord) : scale_up(n - 5.0f, up));
                 } else if (x > 1.0f - 0.35f * c->drift - 0.05f) sq[i].now = sq[i].note;
             } else sq[i].now = sq[i].note;
+            instr_seq = sq[i].in;
             play(c, (float)sq[i].now, 0.6f * c->drops, 2);
+            instr_seq = -1;
             sq[i].left = fm_maxf(sq[i].len, 0.05f);
         }
         if (wrap) sq_state = SQ_PLAY;
@@ -269,7 +287,7 @@ static void sq_run(const au_ctl_t *c, int32_t chord, float fn)
 /* your notes one by one, for it: a pitch that stands for 60 ms */
 static int32_t nt_cand, nt_on;
 static float nt_held;
-static void sung_run(float note, int32_t singing, float fn)
+ONCE void sung_run(float note, int32_t singing, float fn)
 {
     const float late = 0.08f * AU_SR;    /* (until it stands, and the pitch's own delay) */
     if (nt_on && (!singing || fm_fabsf(note - (float)nt_cand) > 0.65f || (E.onsets && nt_held > 0.2f * AU_SR))) { sq_note(nt_on, 0, 0); nt_on = 0; nt_held = 0; }
@@ -278,10 +296,10 @@ static void sung_run(float note, int32_t singing, float fn)
     nt_held += fn;
     if (!nt_on && nt_held > 0.06f * AU_SR) { nt_on = nt_cand; sq_note(nt_on, 1, late); }
 }
-static void chord_run(const au_ctl_t *c, float note, int32_t kind, int32_t singing, float fn)
+ONCE void chord_run(const au_ctl_t *c, float note, int32_t kind, int32_t singing, float fn)
 {
     const float gap = AU_SR * 36.0f / fm_clampf(c->tempo, 30, 300) * INSTR[instr].gap;
-    const int32_t n = (int32_t)fm_clampf(c->count + 0.5f, 1, 8);
+    const int32_t n = ans_n(c);
     if (singing) {                       /* a note counts once it has stood for 50 ms: a slide does not */
         const float now = note + c->shift;
         if (!cr_cand || fm_fabsf(now - (float)cr_cand) > 0.65f) { cr_cand = (int32_t)(now + 0.5f); cr_held = 0; cr_first = 1; }
@@ -291,17 +309,135 @@ static void chord_run(const au_ctl_t *c, float note, int32_t kind, int32_t singi
             if (cr_cand != cr_root || cr_n >= n) {           /* (the same again: it only goes on) */
                 cr_root = cr_cand;
                 cr_n = 0;
-                cr_wait = kn.harp > 0.5f ? gap : fm_clampf(cr_wait, 0, 0.35f * gap);   /* (the harp has plucked it) */
+                cr_wait = fm_clampf(cr_wait, 0, 0.35f * gap);
             }
         }
         if (!cr_first && cr_n >= n && cr_wait <= 0) cr_n = 0;                /* held on: once more, after a rest */
     } else cr_cand = 0;
     if (cr_wait > 0) cr_wait -= fn;
     if (cr_n < n && cr_wait <= 0) {
-        play(c, chord_at(c, kind, cr_n), (0.5f - 0.03f * (float)cr_n + 0.05f * rnd01(&kseed)) * c->drops, 0);
-        cr_wait = ++cr_n < n ? gap : 7.0f * gap;
+        play(c, chord_at(c, kind, cr_n, n), (0.5f - 0.03f * (float)cr_n + 0.05f * rnd01(&kseed)) * ans_vel(c), 0);
+        cr_wait = ++cr_n < n ? gap : 7.0f * gap * ans_gap(c);
+    }
+    if (!n) cr_n = 99;                   /* (turned up again later, it does not answer an old note) */
+}
+
+/* the pond's side, once a block: the looper's notes, the answer, the rain */
+ONCE void pond_run(const au_ctl_t *c, float note, int32_t chord, int32_t frozen, float fn)
+{
+    /* the pond: a sound lets a drop fall; RAIN lets them fall by itself */
+    sung_run(note + c->shift, E.voiced && !frozen, fn);
+    sq_run(c, chord, fn);
+    if (chord) {
+        chord_run(c, note, chord, E.voiced && !frozen && c->kind != V_LOON, fn);     /* (the loon's comes with its call) */
+        if (E.onsets && c->kind != V_LOON && !frozen) clap_wait = 0.15f * AU_SR;
+        if (E.voiced || !ans_n(c)) clap_wait = 0;     /* (it was a note, not a clap: the chord answers that) */
+        if (clap_wait > 0 && (clap_wait -= fn) <= 0) play(c, cr_root ? chord_at(c, chord, cr_next++ & 0xFFFF, ans_n(c)) : snap(60.0f + 14.0f * rnd01(&kseed)), 0.3f * ans_vel(c), 0);
+    } else {
+        cr_root = cr_cand = 0;
+        clap_wait = 0;
+        cr_n = 99;
+    }
+    ST.root = (float)cr_root;
+    if (!chord && ans_n(c) && E.onsets && c->kind != V_LOON && !frozen)
+        play(c, snap((E.voiced ? E.note : 60.0f + 14.0f * rnd01(&kseed)) + 12.0f), 0.3f * E.vel * ans_vel(c), 0);
+    if (c->rain > 0.01f) {
+        rain_wait -= fn;
+        if (rain_wait <= 0) {
+            float q = chord && cr_root ? chord_at(c, chord, cr_next++ & 0xFFFF, ans_n(c) > 4 ? ans_n(c) : 4) : scale_up(snap(60.0f + (float)h_key), (int32_t)(rnd01(&kseed) * 12.0f) - 2);
+            play(c, q, (0.22f + 0.33f * rnd01(&kseed)) * c->drops, 0);
+            rain_wait = AU_SR * INSTR[instr].gap * (0.09f + 2.6f * (1.0f - c->rain) * (1.0f - c->rain)) * (rnd01(&kseed) < 0.3f ? 0.5f : 1.0f + rnd01(&kseed));
+        }
+    } else rain_wait = 0;
+}
+
+/* the siren's harmony: with a chord chosen, that chord on your note; else the scale's own third and fifth over it. They
+ * come in as a note is held */
+ONCE void harmony(const au_ctl_t *c, int32_t chord, int32_t singing, float bsr)
+{
+    static const int8_t TH[4] = {4, 3, 5, 2}, FI[4] = {7, 8, 9, 6};
+    if (c->kind == V_SIREN && last_snap) {
+        const float a = pole(0.04f, bsr);
+        int32_t i, t = chord == AC_MIN ? 3 : 4, f = 7;
+        for (i = 3; i >= 0 && !chord; i--) {
+            if (in_scale(last_snap + TH[i])) t = TH[i];
+            if (in_scale(last_snap + FI[i])) f = FI[i];
+        }
+        harm[0] += ((float)t - harm[0]) * a;
+        harm[1] += ((float)f - harm[1]) * a;
+    }
+    harm_in += ((float)singing - harm_in) * pole(singing ? 0.28f : 0.5f, bsr);
+}
+
+/* your note, drawn into the scale so far as tune asks (it keeps to one until you are clearly on another) */
+ONCE float to_scale(float tune, int32_t frozen)
+{
+    float note = E.note;
+    if (E.voiced) {
+        const int32_t s = (int32_t)snap(note);
+        if (!last_snap || fm_fabsf(note - (float)last_snap) > fm_fabsf(note - (float)s) + 0.3f || !in_scale(last_snap)) last_snap = s;
+        note += ((float)last_snap - note) * tune;
+    } else if (!frozen) last_snap = 0;
+    return note;
+}
+/* the vibrato, semitones: a violin's waits, then blooms; FLUTTER's is slow
+ * and wide */
+ONCE float tremble(const au_ctl_t *c, int32_t frozen, float fn)
+{
+    static float held, at;
+    if (!E.voiced && !frozen) held = 0;
+    if (fm_fabsf(sung - at) > 0.6f) { at = sung; held = fm_minf(held, 0.1f); }
+    held = fm_minf(held + fn * (1.0f / AU_SR), 1);
+    return (kn.vib * k_voice * 0.36f * fm_clampf((held - 0.16f) * 2.4f, 0, 1) + c->flutter * 0.6f) * sin1(flut_ph);
+}
+
+/* stone's weight under you, and its grit */
+ONCE void stone(float *vl, float *vr, int32_t n, float lead, float wetv)
+{
+    int32_t i;
+    const float d = mtof(fm_clampf(lead - 12.0f, 24, 72)) / AU_SR, g = kn.sub * wetv * (E.voiced ? 3.0f : 0.0f), dv = 1.0f + 4.0f * kn.drive * wetv,
+                lv = 1.0f / (1.0f + 1.6f * kn.drive * wetv);
+    static float sg;
+    for (i = 0; i < n; i++) {
+        float s;
+        sg += (g * E.level - sg) * 0.002f;
+        sub_ph += d;
+        if (sub_ph >= 1) sub_ph -= 1;
+        s = sin1(sub_ph) * sg;
+        vl[i] = sat((vl[i] + s) * dv) * lv;
+        vr[i] = sat((vr[i] + s) * dv) * lv;
     }
 }
+
+/* aurora's voice: warmer below, the breath and the edge of the words lifted, or the hall would muffle them; and its two
+ * copies out of the ring */
+ONCE void aurora(const float *mic, float *l, float *r, int32_t n, float dry, float wetv, int32_t frozen)
+{
+    static float lo_, hi_, ph, a0, b0;
+    const float h = kn.hall, lp = pole_hz(3200), lw = pole_hz(260), g = frozen ? 0 : h * wetv * 0.42f, d = dry * h;
+    float a, b, da, db_, x;
+    int32_t i;
+    if (h < 0.005f) { a0 = 0; return; }
+    if ((ph += 0.23f * (float)n / AU_SR) >= 1) ph -= 1;
+    a = AU_SR * (0.019f + 0.0026f * sin1(ph));               /* (some 6 cents up and down) */
+    b = AU_SR * (0.031f + 0.0031f * sin1(ph + 0.37f));
+    if (a0 <= 0) { a0 = a; b0 = b; }
+    da = (a - a0) / (float)n;
+    db_ = (b - b0) / (float)n;
+    for (i = 0; i < n; i++) {
+        const uint32_t w = vw + (uint32_t)i;
+        x = mic[i];
+        hi_ += (x - hi_) * lp;
+        lo_ += (x - lo_) * lw;
+        x = ((x - hi_) * 1.1f + lo_ * 0.3f) * d;            /* (added to the voice itself) */
+        a0 += da;
+        b0 += db_;
+        l[i] += x + ring_at(w, a0) * g;
+        r[i] += x + ring_at(w, b0) * g;
+    }
+}
+
+#include "loon.c"
 
 void au_process(const au_ctl_t *c, const int32_t *in, int32_t *out, uint32_t un)
 {
@@ -335,6 +471,7 @@ void au_process(const au_ctl_t *c, const int32_t *in, int32_t *out, uint32_t un)
     started = 1;
 
     instr = (int32_t)(fm_clampf(c->instr, 0, IN_N - 1) + 0.5f);
+    instr_heard = instr;
     if (instr != instr_was && instr_was >= 0)                /* turned to: it says a note, so that you know it */
         play(c, cr_root ? (float)(60 + (cr_root + 120) % 12) : snap(64.0f), 0.5f * c->drops, 0);
     instr_was = instr;
@@ -353,26 +490,17 @@ void au_process(const au_ctl_t *c, const int32_t *in, int32_t *out, uint32_t un)
     /* the note to sing: the voice's own, drawn into the scale as TUNE (or the koi) asks */
     pin = AU_SR / mtof(E.note);
     tune = fm_maxf(c->tune, kn.tune * k_voice);
-    note = E.note;
-    if (E.voiced) {
-        int32_t s = (int32_t)snap(E.note);
-        if (!last_snap || fm_fabsf(E.note - (float)last_snap) > fm_fabsf(E.note - (float)s) + 0.3f || !in_scale(last_snap)) last_snap = s;
-        note += ((float)last_snap - E.note) * tune;
-    } else if (!frozen) last_snap = 0;
+    note = to_scale(tune, frozen);
     sung += (note - sung) * (fm_fabsf(note - sung) > 5.0f ? 1.0f : pole(0.015f + 0.03f * tune, bsr));
     body = fm_exp2f(-0.6f * c->body);
     lead = sung + c->shift;
-    {                                    /* the vibrato, semitones: a violin's waits, then blooms; FLUTTER's is slow and wide */
-        static float held, at;
-        if (!E.voiced && !frozen) held = 0;
-        if (fm_fabsf(sung - at) > 0.6f) { at = sung; held = fm_minf(held, 0.1f); }
-        held = fm_minf(held + fn * (1.0f / AU_SR), 1);
-        wing = (kn.vib * k_voice * 0.36f * fm_clampf((held - 0.16f) * 2.4f, 0, 1) + c->flutter * 0.6f) * sin1(flut_ph);
-    }
+    wing = tremble(c, frozen, fn);
+
+    harmony(c, chord, E.voiced || frozen, bsr);
 
     /* the koi's two voices, and the plain one under VOICE */
     wetv = sin1(0.25f * k_voice);
-    dry = sin1(0.25f * (1.0f - k_voice)) * (frozen ? 0.0f : 0.9f);
+    dry = fm_maxf(sin1(0.25f * (1.0f - k_voice)), 1.15f * kn.hall) * (frozen || c->kind == V_LOON ? 0.0f : 0.9f);     /* (the loon's: over a loudspeaker it would go round and round) */
     if (!frozen) {
         vh_note[vh_w % VH] = E.note;
         vh_sung[vh_w % VH] = sung;
@@ -385,7 +513,8 @@ void au_process(const au_ctl_t *c, const int32_t *in, int32_t *out, uint32_t un)
     }
     for (k = 0; k < PS_LEAD; k++) {
         const sung_t *v = &kn.v[k];
-        const float fr = fm_clampf(v->fr * body, 0.45f, 2.2f), g = v->g * wetv, pan = 0.5f + 0.5f * v->pan;
+        const float up = k && c->kind == V_SIREN ? harm[k - 1] : v->st;
+        const float fr = fm_clampf(v->fr * body, 0.45f, 2.2f), g = v->g * wetv * (k ? 1.0f - kn.harmony * (1.0f - harm_in) : 1.0f) * (frozen ? 1.0f : 1.0f - kn.hall), pan = 0.5f + 0.5f * v->pan;
         const float late = frozen ? 0.0f : fm_clampf(v->late * AU_SR + slow_late, 0, 0.66f * AU_SR);
         int32_t ago = (int32_t)(late / fn), on = E.voiced || frozen;
         float pi = pin, so = sung;
@@ -395,38 +524,29 @@ void au_process(const au_ctl_t *c, const int32_t *in, int32_t *out, uint32_t un)
             so = vh_sung[h];
             on = vh_on[h];
         }
-        ps_run(&ps[k], vl, vr, n, pi, on ? fm_clampf(AU_SR / mtof(so + c->shift + wing + v->st), 24, 2400) : pi, fr,
+        ps_run(&ps[k], vl, vr, n, pi, on ? fm_clampf(AU_SR / mtof(so + c->shift + wing + up), 24, 2400) : pi, fr,
                g * sin1(0.25f * (1.0f - pan)) * 1.3f, g * sin1(0.25f * pan) * 1.3f, late, frozen);
     }
     if (!frozen) vh_w++;
-    ST.sung = E.voiced ? lead + kn.v[0].st : 0.0f;
+    ST.sung = E.voiced && c->kind != V_LOON ? lead + kn.v[0].st : 0.0f;
     sparks(vl, vr, n, kn.twinkle * wetv, kn.memory * wetv);
-    whisper(mic, vl, vr, n, kn.whisper * wetv * (frozen ? 0.0f : 1.0f));
+    lite_s += ((lite ? 1.0f : 0.0f) - lite_s) * 0.1f;
+    whisper(mic, vl, vr, n, (1.0f - lite_s) * kn.whisper * wetv * (frozen ? 0.0f : 1.0f));
     if (kn.far * wetv > 0.005f) {        /* distance: the air takes the edge off */
         const float w = kn.far * wetv, lp = pole_hz(1300);
+        float a = far_l, b = far_l2, p = far_r, q = far_r2;                  /* (in registers: the FM-1's memory is slow) */
         for (i = 0; i < n; i++) {
-            far_l += (vl[i] - far_l) * lp; far_l2 += (far_l - far_l2) * lp;
-            far_r += (vr[i] - far_r) * lp; far_r2 += (far_r - far_r2) * lp;
-            vl[i] += (far_l2 * 1.25f - vl[i]) * w;
-            vr[i] += (far_r2 * 1.25f - vr[i]) * w;
+            const float x = vl[i], y = vr[i];
+            a += (x - a) * lp; b += (a - b) * lp;
+            p += (y - p) * lp; q += (p - q) * lp;
+            vl[i] = x + (b * 1.25f - x) * w;
+            vr[i] = y + (q * 1.25f - y) * w;
         }
+        far_l = a; far_l2 = b; far_r = p; far_r2 = q;
     }
 
-    /* stone's weight and grit; butterfly's buzz and wings */
-    if (kn.sub * wetv > 0.005f || kn.drive * wetv > 0.005f) {
-        const float d = mtof(fm_clampf(lead - 12.0f, 24, 72)) / AU_SR, g = kn.sub * wetv * (E.voiced ? 3.0f : 0.0f), dv = 1.0f + 4.0f * kn.drive * wetv,
-                    lv = 1.0f / (1.0f + 1.6f * kn.drive * wetv);
-        static float sg;
-        for (i = 0; i < n; i++) {
-            float s;
-            sg += (g * E.level - sg) * 0.002f;
-            sub_ph += d;
-            if (sub_ph >= 1) sub_ph -= 1;
-            s = sin1(sub_ph) * sg;
-            vl[i] = sat((vl[i] + s) * dv) * lv;
-            vr[i] = sat((vr[i] + s) * dv) * lv;
-        }
-    }
+    /* stone's weight and grit; queen moth's bow and wings */
+    if (kn.sub * wetv > 0.005f || kn.drive * wetv > 0.005f) stone(vl, vr, n, lead, wetv);
     {
         const float fl = fm_clampf(kn.flutter * wetv + c->flutter, 0, 1), d = mtof(lead + wing) / AU_SR, bz = kn.buzz * wetv * (E.voiced ? 1.4f : 0.0f);
         const float rate = (2.6f + 0.8f * E.presence + 2.3f * kn.vib * k_voice) / AU_SR;
@@ -438,8 +558,9 @@ void au_process(const au_ctl_t *c, const int32_t *in, int32_t *out, uint32_t un)
                 buzz_ph += d;
                 if (buzz_ph >= 1) buzz_ph -= 1;
                 s = saw(buzz_ph, d) * bg;
-                buzz_lp += (s - buzz_lp) * 0.12f;
-                s = s - buzz_lp;             /* (the edge only) */
+                buzz_lp += (s - buzz_lp) * 0.1f;             /* (rounded twice, from 700 Hz: a bow on a big body) */
+                buzz_lp2 += (buzz_lp - buzz_lp2) * 0.1f;
+                s = buzz_lp2;
                 flut_ph += rate;
                 if (flut_ph >= 1) flut_ph -= 1;
                 w = 0.5f - sin1(flut_ph) * 0.36f;        /* (both sides: it is heard on one speaker too) */
@@ -447,6 +568,7 @@ void au_process(const au_ctl_t *c, const int32_t *in, int32_t *out, uint32_t un)
                 vl[i] = (vl[i] + s) * (1.0f - fl * (w + q));
                 vr[i] = (vr[i] + s) * (1.0f - fl * (w - q));
             }
+        else if ((flut_ph += rate * fn) >= 1) flut_ph -= 1;                  /* (the vibrato goes by it) */
     }
 
     /* the choir: a voice for each held key, sung with yours (or with the frozen one) */
@@ -461,67 +583,29 @@ void au_process(const au_ctl_t *c, const int32_t *in, int32_t *out, uint32_t un)
                fm_clampf((1.0f + 0.06f * (float)(k - 2)) * body, 0.5f, 2.0f), g * sin1(0.25f * (1.0f - pan)), g * sin1(0.25f * pan), 0, frozen);
     }
 
-    /* the harp: each new note you sing plucks it, and a held one runs on up the scale */
-    harp_wait -= fn;
-    if (kn.harp > 0.5f && k_voice > 0.05f && E.voiced && !frozen) {
-        float want = (float)last_snap;
-        if (want > 0 && (fm_fabsf(want - harp_note) > 0.5f || E.onsets) && harp_wait <= 0) {
-            harp_note = want;
-            arp_note = want;
-            play(c, want, k_voice * fm_clampf(0.45f + 2.0f * E.level, 0.4f, 0.95f), 0);
-            arp_step = 2;
-            arp_left = (int32_t)(AU_SR * 0.34f);
-            harp_wait = AU_SR * 0.09f;
-        } else if (!chord && (arp_left -= n) <= 0) {         /* (with a chord, that is the answer) */
-            arp_note = scale_up(arp_note, arp_step);
-            if (arp_note > harp_note + 25.0f) { arp_note = harp_note; }
-            play(c, arp_note, k_voice * (0.3f + 0.2f * rnd01(&kseed)), 0);
-            arp_left = (int32_t)(AU_SR * INSTR[instr].gap * 0.34f);
-        }
-    } else if (E.gate < 0.1f) harp_note = 0;
-    harp_run(vl, vr, n);
+    if (loon_run(c, vl, vr, n, wetv, frozen) && chord) { cr_root = lo.told; cr_n = 0; cr_wait = 0; }
+    /* the strings plucked */
+    strings_run(vl, vr, n);
 
-    /* the pond: a sound lets a drop fall; RAIN lets them fall by itself */
-    sung_run(note + c->shift, E.voiced && !frozen, fn);
-    sq_run(c, chord, fn);
-    if (chord) {
-        chord_run(c, note, chord, E.voiced && !frozen, fn);
-        if (E.onsets && c->kind != V_HARP && !frozen) clap_wait = 0.15f * AU_SR;
-        if (E.voiced) clap_wait = 0;     /* (it was a note, not a clap: the chord answers that) */
-        if (clap_wait > 0 && (clap_wait -= fn) <= 0) play(c, cr_root ? chord_at(c, chord, cr_next++ & 0xFFFF) : snap(60.0f + 14.0f * rnd01(&kseed)), 0.3f * c->drops, 0);
-    } else {
-        cr_root = cr_cand = 0;
-        clap_wait = 0;
-        cr_n = 99;
-    }
-    ST.root = (float)cr_root;
-    if (!chord && E.onsets && c->kind != V_HARP && !frozen)
-        play(c, snap((E.voiced ? E.note : 60.0f + 14.0f * rnd01(&kseed)) + 12.0f), 0.3f * E.vel * c->drops, 0);
-    if (c->rain > 0.01f) {
-        rain_wait -= fn;
-        if (rain_wait <= 0) {
-            float q = chord && cr_root ? chord_at(c, chord, cr_next++ & 0xFFFF) : scale_up(snap(60.0f + (float)h_key), (int32_t)(rnd01(&kseed) * 12.0f) - 2);
-            play(c, q, (0.22f + 0.33f * rnd01(&kseed)) * c->drops, 0);
-            rain_wait = AU_SR * INSTR[instr].gap * (0.09f + 2.6f * (1.0f - c->rain) * (1.0f - c->rain)) * (rnd01(&kseed) < 0.3f ? 0.5f : 1.0f + rnd01(&kseed));
-        }
-    } else rain_wait = 0;
+    pond_run(c, note, chord, frozen, fn);
     rings_run(vl, vr, n);
 
+    aurora(mic, vl, vr, n, dry, wetv, frozen);
     for (i = 0; i < n; i++) {
         l[i] = vl[i] + mic[i] * dry;
         r[i] = vr[i] + mic[i] * dry;
     }
     loop_run(c, l, r, n);
     if (k_rip > 0.005f) echo_run(l, r, n, k_rip, c->time);
-    sp.mix = fm_minf(0.62f * k_depth + 0.16f * kn.far * wetv, 0.75f);
-    sp.decay = 0.12f + 0.72f * k_depth;
-    sp.damp = 0.45f - 0.25f * k_glow;
+    /* (aurora's hall: nearer and thicker than the pond's, and a few seconds long, not fifteen: that one blurs a voice) */
+    sp.mix = fm_minf(0.62f * k_depth + (0.16f * kn.far + 0.22f * kn.hall) * wetv, 0.75f);
+    sp.decay = (0.12f + 0.72f * k_depth) * (1.0f - 0.55f * kn.hall);
+    sp.damp = 0.45f - 0.25f * fm_maxf(k_glow, kn.hall);
     sp.shimmer = k_glow * 1.15f;
     sp.size = c->size;
     sp.mod = 0.45f;
-    sp.mic = 0;
     sp.width = 0.75f;
-    space_run(l, r, mic, n, &sp);
+    space_run(l, r, n, &sp);
     master_run(c, l, r, out, n);
     if (!frozen) vw += (uint32_t)n;
 }

@@ -2,25 +2,27 @@
  * After murmur's app.c (GPL-3.0-only, murmur contributors) for the USB input and the panel. */
 /* KOI: a pond that sings with you, on the M-VAVE FM-1. A microphone on a USB sound card is its ear; each koi is a voice.
  *
- *   K1..K4      VOICE (yours .. the koi's)  REVERB  RIPPLES (echo)  GLOW (shimmer): the pond's page, HOME
- *   PRESET      the koi: PIXIE STONE HARP GHOST TWINS BUTTERFLY      ALGO  the instrument
+ *   K1..K4      VOICE (yours .. the koi's)  REVERB  ECHO  ANSWER (how much the pond plays along): the pond's page, HOME
+ *   PRESET      the koi: PIXIE STONE SIREN GHOST TWINS QUEEN MOTH LOON AURORA      ALGO  the instrument
+ *               (LOON is silent while you sing, and answers when you stop: dsp/loon.c)
  *   three leftmost black keys: the chord your notes rain, MAJOR MINOR PENTATONIC (the lit one again: off)
- *   other keys  a droplet each (HARP: a string); held while you sing: a choir on those notes
+ *   other keys  a droplet each; held while you sing: a choir on those notes
  *   REC         hold: loop what sounds; again: a layer over it. Each layer is a lily pad
  *   PLAY        the loop stops / goes on; hold: cleared
  *   ARP         the held keys in turn, on / off, and its page (MODE TEMPO STEP OCTAVES); hold: LATCH
  *   LFO         FREEZE: the vowel stays, the keys play it; hold: a surprise
  *   SEQ         the note looper on / off, and its page (BARS DRIFT TEMPO MEMORY); hold: new notes. It waits for a note,
- *               sung or played, keeps BARS bars of them and plays them round on the instrument      SAVE  keep it all for power-on
+ *               sung or played, keeps BARS bars of them and plays them round as they sounded        SAVE  keep it all for power-on
  *   FX WATER  ENV THROAT  EDIT SCALE  SEL MIC  GLO LEVELS: the other pages; SELECT turns through them
  *   HOME        hold: OPTIONS (SELECT a row, any knob its value, HOME back): INPUT (COMPUTER / INTERFACE: a USB sound
- *               card; the FM-1 gives the port no power). Never saved: power-on is always COMPUTER, so the FM-1 can
- *               always be updated
+ *               card; the FM-1 gives the port no power). Kept at once. INTERFACE comes back 3 s after power-on, unless a
+ *               computer is on the cable or HOME is held: then it is COMPUTER, so the FM-1 can always be updated
  * Part of the unity build (device/unity.c), after the platform: gfx.c and announce.c are in scope. */
 #include "fastmath.h"
 #include "dsp/koi.h"
 #define au_init(...) PLAT_FAR(au_init)(__VA_ARGS__)          /* (the engine is in RAM: a direct call does not reach) */
 #define au_process(...) PLAT_FAR(au_process)(__VA_ARGS__)
+#define au_lite(...) PLAT_FAR(au_lite)(__VA_ARGS__)
 #define au_status(...) PLAT_FAR(au_status)(__VA_ARGS__)
 
 static int16_t line_mem[AU_LINES * AU_LINE_LEN] PLAT_POOL;   /* 74 KiB */
@@ -31,10 +33,13 @@ static int16_t str_mem_[AU_STRINGS * AU_STR_LEN] PLAT_POOL;  /* 16 */
 static uint8_t loop_mem_[AU_LOOP] PLAT_POOL;                 /* 120 */
 
 /* ------------------------------------------------------------ settings --- */
-#define SET_MAGIC 0x4B4F4936u            /* "KOI6" */
-typedef struct { uint32_t magic; au_ctl_t c; int32_t octave; } settings_t;
+#define SET_MAGIC 0x4B4F4938u            /* "KOI8" */
+typedef struct { uint32_t magic; au_ctl_t c; int32_t octave, host; } settings_t;   /* host: INPUT, 1 INTERFACE */
 #define NSET 33u                         /* the words of au_ctl_t that are settings: voice .. src, kind */
 static settings_t set;
+static uint8_t input_done;               /* the port is as it should be: nothing left to do after power-on */
+static uint32_t input_since;
+static settings_t kept;                  /* what the flash holds, for the next power-on */
 static au_ctl_t ctl;                     /* what the audio interrupt reads: aligned words, written one at a time */
 static uint8_t edited;
 static volatile uint8_t panicked;
@@ -44,12 +49,11 @@ static volatile uint32_t overloads;      /* the engine rested so often (OPTIONS'
 
 static const char *const NOTE_N[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 static const char *const SCALE_N[AU_SCALES] = {"PENTA", "MINOR 5", "HIRA", "IN", "LYDIAN", "DORIAN", "MAJOR", "WHOLE"};
-static const char *const KOI_N[V_N] = {"PIXIE", "STONE", "HARP", "GHOST", "TWINS", "BUTTERFLY"};
-static const char *const INSTR_N[IN_N] = {"WATER", "STRINGS", "KALIMBA", "BELL", "GLASS", "BOWL", "MIST", "FLUTE", "WHALE"};
+static const char *const KOI_N[V_N] = {"PIXIE", "STONE", "SIREN", "GHOST", "TWINS", "QUEEN MOTH", "LOON", "AURORA"};
+static const char *const INSTR_N[IN_N] = {"WATER", "STRINGS", "KALIMBA", "BELL", "GLASS", "BOWL", "MIST", "FLUTE", "WHALE", "RECORDER"};
 static const char *const BARS_N[] = {"1", "2", "4", "8"};
 static const char *const CHORD_N[AC_N] = {"OFF", "MAJOR", "MINOR", "PENTATONIC"};
 static const char *const MODE_N[AM_N] = {"UP", "DOWN", "UP+DN", "ORDER", "RANDOM"};
-static const char *const COUNT_N[] = {"", "1", "2", "3", "4", "5", "6", "7", "8"};
 static const char *const FALL_N[] = {"UP", "DOWN", "UP+DN"};
 static const char *const DIV_N[AD_N] = {"1/4", "1/8", "1/8 T", "1/16", "1/16 T", "1/32"};
 static const char *const OCTS_N[] = {"1", "2", "3"};
@@ -70,10 +74,10 @@ typedef struct {
 enum { PG_POND, PG_WATER, PG_THROAT, PG_SCALE, PG_MIC, PG_LEVELS, PG_ARP, PG_LOOPS, NPAGES };
 static const char *const PAGE_NAME[NPAGES] = {"POND", "WATER", "THROAT", "SCALE", "MIC", "LEVELS", "ARP", "LOOPS"};
 static const pdef_t PD[NPAGES][4] = {
-    {PCT("VOICE", S_(voice)), PCT("REVERB", S_(depth)), PCT("RIPPLES", S_(ripples)), PCT("GLOW", S_(glow))},
+    {PCT("VOICE", S_(voice)), PCT("REVERB", S_(depth)), PCT("ECHO", S_(ripples)), PCT("ANSWER", S_(answer))},
     {PCT("TIME", S_(time)), PCT("SIZE", S_(size)), PCT("RAIN", S_(rain)), NAMES("PLAYS", S_(instr), INSTR_N)},
     {{"BODY", S_(body), -1, 1, 0.04f, F_PCT, 0}, {"PITCH", S_(shift), -12, 12, 1, F_INT, 0}, PCT("TUNE", S_(tune)), PCT("FLUTTER", S_(flutter))},
-    {NAMES("KEY", S_(key), NOTE_N), NAMES("SCALE", S_(scale), SCALE_N), NAMES("ORDER", S_(fall), FALL_N), {"NOTES", S_(count), 1, 8, 1, F_NAME, COUNT_N}},
+    {NAMES("KEY", S_(key), NOTE_N), NAMES("SCALE", S_(scale), SCALE_N), NAMES("ORDER", S_(fall), FALL_N), PCT("SHIMMER", S_(glow))},
     {{"GAIN", S_(gain_db), -12, 40, 1, F_DB, 0}, PCT("SENSE", S_(sense)), NAMES("GUARD", S_(guard), ONOFF_N), NAMES("SOURCE", S_(src), SRC_N)},
     {{"OUTPUT", S_(out_db), -40, 6, 1, F_DB, 0}, PCT("DROPS", S_(drops)), PCT("CHOIR", S_(choir)), PCT("LOOP", S_(loop))},
     {NAMES("MODE", S_(arp_mode), MODE_N), {"TEMPO", S_(tempo), 40, 240, 1, F_BPM, 0}, NAMES("STEP", S_(arp_div), DIV_N), NAMES("OCTAVES", S_(arp_oct), OCTS_N)},
@@ -96,14 +100,14 @@ static void settings_defaults(void)
     set.c.drops = 0.7f; set.c.choir = 0.8f; set.c.loop = 0.8f;
     set.c.gain_db = 12; set.c.sense = 0.5f; set.c.guard = 1;
     set.c.tempo = 100; set.c.arp_div = AD_8; set.c.arp_oct = 1;
-    set.c.chord = AC_MAJ; set.c.count = 4;
+    set.c.chord = AC_MAJ; set.c.answer = 0.5f;
     set.c.bars = 1; set.c.keep = 0.6f;
-    set.c.kind = V_TWINS;
+    set.c.kind = V_TWINS; set.c.instr = IN_KALIMBA;
 }
 static int settings_ok(void)             /* every value inside its range (NaN fails too) */
 {
     uint32_t p, k;
-    if (set.magic != SET_MAGIC || set.c.kind < 0 || set.c.kind >= V_N || set.octave < -2 || set.octave > 2 || !(set.c.chord >= 0 && set.c.chord <= AC_N - 1))
+    if (set.magic != SET_MAGIC || (set.host & ~1) || set.c.kind < 0 || set.c.kind >= V_N || set.octave < -2 || set.octave > 2 || !(set.c.chord >= 0 && set.c.chord <= AC_N - 1))
         return 0;
     for (p = 0; p < NPAGES; p++)
         for (k = 0; k < 4u; k++) {
@@ -113,22 +117,36 @@ static int settings_ok(void)             /* every value inside its range (NaN fa
         }
     return 1;
 }
+/* saved by an earlier KOI: its knobs are kept, but it starts as this one does, with the twins and the kalimba */
+static void settings_newer(void)
+{
+    set.magic = SET_MAGIC;
+    set.c.kind = V_TWINS; set.c.instr = IN_KALIMBA;
+    if (!settings_ok()) settings_defaults();
+}
 typedef char nset_is_right[__builtin_offsetof(au_ctl_t, freeze) == NSET * 4u ? 1 : -1];
 
 void app_init(void)
 {
     au_mem_t m;
-    const int got = plat_store_load(OBJ_SETTINGS, &set, sizeof set);
-    if (got == (int)sizeof set - 8 && set.magic == 0x4B4F4935u) {    /* KOI5 had neither ORDER nor NOTES: the rest is kept */
+    int got = plat_store_load(OBJ_SETTINGS, &set, sizeof set);
+    if (got == (int)sizeof set - 12 && set.magic == 0x4B4F4935u) {   /* KOI5 had neither ORDER nor ANSWER: the rest is kept */
         uint32_t *w = (uint32_t *)&set;
         const uint32_t at = 1u + (uint32_t)(__builtin_offsetof(au_ctl_t, fall) / 4u);
         uint32_t i;
-        for (i = sizeof set / 4u - 1u; i >= at + 2u; i--) w[i] = w[i - 2u];
-        set.c.fall = AM_UP; set.c.count = 4;
-        set.magic = SET_MAGIC;
-        if (!settings_ok()) settings_defaults();
+        for (i = sizeof set / 4u - 2u; i >= at + 2u; i--) w[i] = w[i - 2u];
+        set.c.fall = AM_UP; set.c.answer = 0.5f;
+        set.host = 0;
+        settings_newer();
+    } else if (got == (int)sizeof set - 4 && set.magic >= 0x4B4F4936u && set.magic <= SET_MAGIC) {   /* before INPUT was kept */
+        set.host = 0;
+        if (set.magic == 0x4B4F4936u) set.c.answer *= 0.125f;        /* KOI6 had NOTES, 1 .. 8, in its place */
+        if (set.magic != SET_MAGIC) settings_newer();
+        else if (!settings_ok()) settings_defaults();
     } else if (got != (int)sizeof set || !settings_ok())
         settings_defaults();
+    kept = set;
+    input_done = 0; input_since = 0;
     palette_set(APP_PALETTE);
     ctl.play = 1;
     apply();
@@ -149,7 +167,7 @@ static int web_mic_live(void);
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     const float g = (float)master_q12 * (1.0f / 4096.0f);
-    static uint32_t over, rest;
+    static uint32_t over, rest, lite;
     uint32_t i, t0 = plat_ticks24(), d;
     const int32_t *in = web_mic_block();
     if (panicked || rest) {
@@ -157,9 +175,13 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         for (i = 0; i < 2u * n; i++) lr[i] = 0;
         return;
     }
+    au_lite(lite != 0);
     au_process(&ctl, in ? in : plat_usb_audio_in(), lr, n);
     d = plat_ticks24() - t0;
     if (d > rend_pk) rend_pk = d;
+    /* short of time: for a second the engine lets its quietest go (the ghost's breath, notes over five) */
+    if (d > BLOCK_TICKS * 8u / 10u) lite = 172;
+    else if (lite) lite--;
     /* a safety: were the engine too slow, block after block, the main loop would starve, and with it the update over
      * USB. So after 6 blocks over 90 % (net) it rests for 0.15 s: the sound gaps, the FM-1 stays in reach */
     over = d > BLOCK_TICKS * 9u / 10u ? over + 1u : over ? over - 1u : 0u;
@@ -168,8 +190,10 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 }
 
 void app_panic(void) { panicked = 1; }
+int app_sysex(const uint8_t *p, uint32_t n) { (void)p; (void)n; return 0; }   /* (none is ours) */
 
 #include "pond.c"
+#include "chengyu.h"
 
 /* -------------------------------------------------------------------- UI --- */
 static struct {
@@ -320,9 +344,27 @@ static void opt_text(uint32_t o, char *b)
 static void opt_turn(int32_t e)
 {
     if (ui.opt_row == OPT_INPUT && (e > 0) == (plat_usb_host_state() == USBH_OFF)) {
-        plat_usb_host(plat_usb_host_state() == USBH_OFF);
+        set.host = plat_usb_host_state() == USBH_OFF;
+        kept.host = set.host;            /* (kept at once, and only this: the knobs wait for SAVE) */
+        input_done = 1;
+        if (plat_store_save(OBJ_SETTINGS, &kept, sizeof kept) != 0) app_say("INPUT", "NOT SAVED");
+        plat_usb_host(set.host);
         ui.host_audio = 0;
     }
+}
+/* INTERFACE comes back by itself after a power-on, but a computer can not reach the FM-1 then, and an update needs one.
+ * So first the port is a computer's for 3 s: one on the cable, or HOME held, and it stays so (this time only). A start
+ * that fails after the change counts for the platform's safe mode, which is a computer's again */
+static void input_back(uint32_t now, uint32_t btn)
+{
+    if (input_done) return;
+    if (!input_since) input_since = now | 1u;
+    if (!set.host) { input_done = 1; return; }
+    if (btn & (1u << B_HOME)) { input_done = 1; app_say("INPUT", "COMPUTER"); return; }
+    if (now - input_since < 3000u) return;
+    input_done = 1;
+    if (plat_usb_session()) app_say("INPUT", "COMPUTER");
+    else plat_usb_host(1);
 }
 static void opt_open(int on)
 {
@@ -352,7 +394,7 @@ static void midi(void)
 
 static void save(void)
 {
-    if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0) { edited = 0; app_say("SAVED", "FOR POWER-ON"); }
+    if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0) { kept = set; edited = 0; app_say("SAVED", "FOR POWER-ON"); }
     else app_say("SAVE", "FAILED");
 }
 
@@ -492,6 +534,11 @@ static void input(void)
             opt_open(1);
         }
     }
+    {                                    /* the knobs settle as the power comes on: a click then is not a hand */
+        static uint32_t since;
+        if (!since) since = now | 1u;
+        if (now - since < 500u) for (k = 0; k < NE; k++) (void)plat_enc((int)k);
+    }
     for (k = 0; k < 4u; k++)
         if ((e = plat_enc(EN_K1 + (int)k)) != 0) {
             if (ui.opt) opt_turn(e);
@@ -545,7 +592,7 @@ static const char *input_text(uint32_t now)                 /* only what needs s
     if (state == USBH_LOOKING) return "LOOKING FOR THE MIC";
     if (state != USBH_OFF && !ui.host_audio) return "NOT A SOUND CARD";
     if (state != USBH_OFF && !ui.pk_rate) return "MIC: NO DATA";
-    if (state == USBH_OFF && !web_mic_live() && now < 9000u) return "HOLD HOME FOR THE MIC";
+    if (state == USBH_OFF && (input_done || !set.host) && !web_mic_live() && now < 12000u) return "HOLD HOME FOR THE MIC";
     return 0;
 }
 /* the microphone: its sign, and a bar for how loud it is. Grey: too soft to count; cream, gold: heard; red: too loud */
@@ -581,6 +628,37 @@ static float moon_level(uint32_t now)
     if (st_now.presence < .03f) return 0;                    /* the room's own noise leaves it whole */
     q = fm_clampf((st_now.in_db + 38.0f) * (1 / 35.0f), 0, 1);
     return q * (.3f + .7f * q);
+}
+/* the opening: KOI, what it stands for, and the saying, over the still pond; a touch or a sound lets it go */
+static float open_t, open_al;
+static void opening_step(float dt)
+{
+    open_t += dt;
+    if (open_t < 5 && open_t > .3f && (ui.keys || ui.btn || po.mic > .15f)) open_t = 5;
+    open_al = open_t < 5 ? fm_minf(1, open_al + dt * 1.2f) : fm_maxf(0, open_al - dt * 1.1f);
+}
+static void opening(void)
+{
+    static const char *const KIN = "KIN, ON INVOCATION";
+    const float al = open_al * open_al * (3 - 2 * open_al);
+    const int32_t a256 = (int32_t)(al * 256);
+    int32_t g, i, j;
+    veil(-14, 240, .72f * al);
+    if (al < .1f) return;
+    for (g = 0; g < 4; g++)              /* (brushed by tools/brush.py) */
+        for (j = 0; j < CY_N; j++) {
+            const int32_t y = 104 + j - pby, x = 120 - 2 * CY_N - 9 + g * (CY_N + 6);
+            if (y < 0 || y >= BAND) continue;
+            for (i = 0; i < CY_N; i++) {
+                const int32_t v = CHENGYU[g][(j * CY_N + i) / 2] >> (i & 1 ? 0 : 4) & 15;
+                if (v) px_mix(x + i, y, GOLD, v * a256 / 15);
+            }
+        }
+    {                                    /* (letters have no alpha: they come out of the dark by colour) */
+        const uint16_t c = RGB((int32_t)(10 + 234 * al), (int32_t)(24 + 212 * al), (int32_t)(30 + 191 * al)), d = RGB((int32_t)(10 + 140 * al), (int32_t)(24 + 148 * al), (int32_t)(30 + 140 * al));
+        text_at(120 - text_w(&FONT_L, "KOI") / 2, 62, &FONT_L, "KOI", c);
+        text_at(120 - text_w(&FONT_XS, KIN) / 2, 150, &FONT_XS, KIN, d);
+    }
 }
 static void overlay(uint32_t now)
 {
@@ -667,7 +745,9 @@ void app_ui_init(void)
     lcd_fill(0, 0, 240, 240, INK);
     for (i = 0; i < NRING; i++) po.ring[i].t = -1;
     pond_kind(set.c.kind);
-    ui.hint_until = plat_ms() + 3000u;
+    po.calm = 99;                        /* (the pond begins empty, its moon behind clouds) */
+    po.cloud = 1;
+    ui.hint_until = plat_ms() + 8000u;
     ui.hot = -1;
 }
 void app_input_only(void) { input(); }
@@ -677,6 +757,7 @@ void app_frame(void)
     static uint32_t band, view_at;
     float q;
     uint32_t now = plat_ms();
+    input_back(now, plat_buttons());
     input();
     midi();
     host_messages();
@@ -698,6 +779,9 @@ void app_frame(void)
         au_status(&st_now);
         po.mic_to = moon_level(now);
         po.chord = (int32_t)(set.c.chord + 0.5f);
+        po.keyed = pond_lights() != 0;
+        po.playing = po.keyed || ctl.freeze || (ctl.play && st_now.layers > 0);
+        opening_step(fm_minf((float)(now - view_at) * 0.001f, 0.15f));
         pond_step(fm_minf((float)(now - view_at) * 0.001f, 0.15f), &st_now);
         view_at = now;
         q = fm_clampf((st_now.in_db + 60.0f) * (1 / 57.0f), 0, 1);   /* -60 .. -3 dB, after GAIN */
@@ -709,7 +793,8 @@ void app_frame(void)
     if (ui.opt) {
         options_band();
         if (band == 0 && now < ui.msg_until) { cv_rect(0, 8, 240, 24, INK); overlay(now); }
-    } else overlay(now);
+    } else if (open_al > 0) opening();
+    else overlay(now);
     cv_blit(0, band * BAND);
     band = (band + 1u) % 3u;
 }

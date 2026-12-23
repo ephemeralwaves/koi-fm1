@@ -16,17 +16,17 @@
 #define AU_STRINGS 8
 #define AU_SCALES 8
 #define AU_EV 32
-enum { V_PIXIE, V_STONE, V_HARP, V_GHOST, V_TWINS, V_BUTTERFLY, V_N };
+enum { V_PIXIE, V_STONE, V_SIREN, V_GHOST, V_TWINS, V_MOTH, V_LOON, V_AURORA, V_N };
 enum { AM_UP, AM_DOWN, AM_UPDOWN, AM_ORDER, AM_RANDOM, AM_N };
 enum { AD_4, AD_8, AD_8T, AD_16, AD_16T, AD_32, AD_N };
 enum { AC_OFF, AC_MAJ, AC_MIN, AC_PENT, AC_N };
-enum { IN_WATER, IN_STRINGS, IN_KALIMBA, IN_BELL, IN_GLASS, IN_BOWL, IN_MIST, IN_FLUTE, IN_WHALE, IN_N };
+enum { IN_WATER, IN_STRINGS, IN_KALIMBA, IN_BELL, IN_GLASS, IN_BOWL, IN_MIST, IN_FLUTE, IN_WHALE, IN_RECORDER, IN_N };
 #define AU_NOTES 64                      /* the note looper holds so many */
 enum { SQ_OFF, SQ_WAIT, SQ_REC, SQ_PLAY };
 enum { AU_SRC_BOTH, AU_SRC_L, AU_SRC_R };
 
 typedef struct {
-    float voice, depth, ripples, glow;   /* 0 .. 1: the four knobs of the pond */
+    float voice, depth, ripples, glow;   /* 0 .. 1: the pond; glow: the reverb's shimmer */
     float key, scale, tune, shift;       /* TONE: tune 0 .. 1 pulls the voice into the scale; shift in semitones */
     float body, flutter, time, size;     /* SHAPE: body -1 .. 1 (small .. huge); echo spacing 0 .. 1; the cave's size */
     float rain, drops, choir, loop;      /* RAIN and the levels */
@@ -35,7 +35,7 @@ typedef struct {
     float chord;                         /* AC_*: each note you sing rains this chord of it */
     float instr;                         /* IN_*: what the keys, the rain and the arpeggio play */
     float bars, drift, keep;             /* the note looper: 1 2 4 8 bars (0 .. 3), how freely it varies; the voice loop's memory, 1 for ever */
-    float fall, count;                   /* the chord after a sung note: AM_UP, AM_DOWN or AM_UPDOWN; how many notes */
+    float fall, answer;                  /* the chord after a sung note: AM_UP, AM_DOWN or AM_UPDOWN; how much the pond plays along: 0 not at all .. 1 */
     int32_t kind;                        /* V_* */
     int32_t freeze, rec, play, arp, latch, seq;
     uint32_t seq_clear;                  /* +1: its notes are forgotten */
@@ -61,5 +61,6 @@ typedef struct {
 
 typedef struct { int16_t *lines, *shim, *ring, *echo, *str; uint8_t *loop; } au_mem_t;
 void au_init(const au_mem_t *m);
+void au_lite(int32_t on);                /* 1: do less (the block before took too long) */
 void au_process(const au_ctl_t *c, const int32_t *in, int32_t *out, uint32_t n);   /* stereo, 24-bit; in may be 0 */
 void au_status(au_status_t *st);

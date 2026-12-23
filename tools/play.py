@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Aureole in the browser: serves app/build (tools/build.sh --web) to this computer only. play.py [PORT] [--no-open]"""
+"""KOI in the browser: serves app/build (tools/build.sh --web) to this computer only. play.py [PORT] [--no-open]"""
 import functools, http.server, sys, threading, webbrowser
 from pathlib import Path
 root = Path(__file__).resolve().parent.parent / "app" / "build"
@@ -22,7 +22,7 @@ if not (root / "emu" / "app.wasm").exists():
     sys.exit("no browser version yet: run  sh tools/build.sh --web  in WSL")
 s = http.server.ThreadingHTTPServer(("127.0.0.1", port), functools.partial(H, directory=str(root)))
 url = f"http://localhost:{port}/emu/"
-print(f"Aureole: {url}   (Ctrl+C stops it)", flush=True)
+print(f"KOI: {url}   (Ctrl+C stops it)", flush=True)
 if "--no-open" not in sys.argv: threading.Timer(0.3, webbrowser.open, [url]).start()
 try: s.serve_forever()
 except KeyboardInterrupt: pass

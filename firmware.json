@@ -4,7 +4,7 @@
   "name": "koi",
   "author": "after zvenson",
   "license": "GPL-3.0-only",
-  "tagline": "a pond that sings with you",
+  "tagline": "Kin, On Invocation: a pond that sings with you",
   "description": "A live voice instrument: a microphone on a USB sound card is the ear of a koi pond. Six koi change your voice, the keys drop water notes and turn your humming into a choir, and loops grow as lily pads.",
   "tags": ["ambient", "experimental"],
   "source": "https://github.com/zvenson/halo",

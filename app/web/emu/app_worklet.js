@@ -2,7 +2,7 @@
 // The microphone's half of the audio thread: a node of its own hands each quantum straight to the app (app/web.c).
 globalThis.fm1App = { load(fm1) { globalThis.fm1App.ex = fm1.ex; globalThis.fm1App.mem = fm1.mem; } };
 
-class AureoleMic extends AudioWorkletProcessor {
+class KoiMic extends AudioWorkletProcessor {
   constructor() {
     super();
     this.live = true;
@@ -18,4 +18,4 @@ class AureoleMic extends AudioWorkletProcessor {
     return true;
   }
 }
-registerProcessor("aureole-mic", AureoleMic);
+registerProcessor("koi-mic", KoiMic);

@@ -4,11 +4,11 @@
 
 typedef struct { float x, y; } pt_t;
 #define SPN 22                           /* points along a koi */
-#define TRN 36                           /* and its wake, for the harp's strings */
+#define TRN 36                           /* and its wake, for the siren's voices */
 typedef struct {
     float a, r, sp, L, W, tl, fl, al;    /* where on its round, how wide, how fast; length, width, tail, fins, clearness */
     uint16_t base, spot, fin;
-    uint8_t nspot, harp;
+    uint8_t nspot, wake;                 /* wake: 1 the siren's voices, 2 the northern lights */
     int8_t spots[5][4];                  /* along (%), across, long, wide */
     pt_t p[TRN];
     float c, s, v, ph;                   /* the way it faces, its speed (pixels a second), its tail's beat */
@@ -17,7 +17,7 @@ typedef struct {
 #define CREAM RGB(244, 236, 221)
 #define VERMILION RGB(222, 84, 48)
 #define GOLD RGB(245, 220, 142)
-static const fish_t KIND[7] = {
+static const fish_t KIND[V_N + 1] = {
     {0, 48, .5f, 60, 7, 16, 13, 1, CREAM, VERMILION, CREAM, 2, 0, {{12, 0, 5, 4}, {55, 1, 6, 4}}},
     {0, 54, .24f, 118, 15.5f, 27, 23, 1, RGB(124, 135, 136), RGB(57, 71, 75), RGB(152, 162, 161), 4, 0,
      {{10, 2, 9, 7}, {36, -4, 15, 8}, {52, 5, 12, 7}, {75, 0, 10, 7}}},
@@ -25,15 +25,23 @@ static const fish_t KIND[7] = {
     {0, 52, .3f, 96, 9.8f, 31, 21, .36f, RGB(220, 235, 234), RGB(220, 235, 234), RGB(220, 235, 234), 0, 0, {{0}}},
     {0, 56, .42f, 84, 9.2f, 21, 16, 1, CREAM, VERMILION, CREAM, 4, 0, {{8, 0, 6, 4}, {33, 2, 10, 6}, {43, -3, 8, 6}, {68, 1, 8, 6}}},
     {0, 53, .33f, 85, 8.8f, 45, 32, 1, CREAM, VERMILION, CREAM, 3, 0, {{9, 0, 6, 6}, {45, 1, 12, 6}, {74, 0, 5, 4}}},
+    {0, 55, .36f, 92, 9.4f, 26, 18, 1, RGB(230, 235, 234), RGB(22, 28, 36), RGB(150, 164, 170), 5, 0,
+     {{6, 0, 8, 6}, {27, 3, 9, 6}, {42, -3, 12, 7}, {62, 2, 9, 7}, {82, 0, 9, 6}}},                                     /* ink on snow: a loon's coat */
+    {0, 54, .32f, 88, 9.6f, 58, 40, 1, RGB(206, 250, 232), RGB(72, 236, 170), RGB(140, 96, 250), 3, 2,
+     {{14, 1, 8, 5}, {42, -2, 12, 6}, {68, 2, 9, 5}}},                                      /* the northern lights: aurora_at() colors it */
     {3.14159f, 56, .42f, 84, 9.2f, 21, 16, 1, CREAM, VERMILION, CREAM, 3, 0, {{22, -2, 8, 6}, {50, 2, 12, 6}, {80, 0, 6, 5}}},   /* the other twin */
 };
 #define NRING 10
 #define NWAY 96
+#define REST_AFTER 3.5f                  /* seconds without a sound, and the koi swim away */
 static struct {
     fish_t f[2];
     int32_t nf, kind;
     float t, fade, depth, glow, rip, freeze, pres, voice;
-    struct { float x, y, t; uint8_t big; } ring[NRING];
+    int32_t keyed;                       /* a key is down */
+    float call, call_ring;               /* the loon calls (seconds left of it); until its next ring */
+    float push, stir;                    /* the notes played; that or the voice: how lively the koi are */
+    struct { float x, y, t; uint8_t soft; } ring[NRING];
     uint32_t ring_at, drop_seen, seed;
     int32_t lilies;
     float lily[6];
@@ -44,6 +52,8 @@ static struct {
     int32_t sq_rep, sq_round;            /* the loop is so many times round the ring (a short one would make it race) */
     uint32_t sq[AU_NOTES];
     float way[NWAY];                     /* the koi's way round the notes: how far out, all round */
+    float calm, wake, ft;                /* seconds since a sound; 0 the koi are gone .. 1 they are here; their own time */
+    int32_t playing;                     /* keys are held, or the loop or a frozen voice sounds */
     int32_t chord, root;                 /* the KOI pad's chord: AC_*, and its root */
     float note[2], note_al[2];           /* the notes on the two pads: yours, the koi's; how fresh they are */
 } po;
@@ -308,7 +318,7 @@ static float fish_pace(const fish_t *f, float ago)       /* how fast it goes rou
 {
     const float w = FM_TWO_PI / po.lap, hi = fm_maxf((150 - f->L * .4f) * (1 / 53.0f), w * 1.25f), lo = fm_minf(w * .5f, .55f);
     float d;
-    if (po.seq < SQ_REC) return f->sp * (0.55f + 1.6f * po.pres) * (1 - po.freeze);
+    if (po.seq < SQ_REC) return f->sp * (0.55f + 1.6f * po.stir) * (1 - po.freeze) * (po.wake > 0 ? 1.0f : 0.0f);
     d = way_frac(way_turn() - ago / po.lap + (f == &po.f[1] ? .5f : 0) + .75f - way_frac(f->a * (1 / FM_TWO_PI)) + 1) * FM_TWO_PI;     /* so far behind */
     if (d * (w - lo) > (FM_TWO_PI - d) * (hi - w)) d -= FM_TWO_PI;       /* (sooner there by waiting) */
     return fm_clampf(w + d * 2.5f, lo, hi);
@@ -343,7 +353,7 @@ static void fish_step(fish_t *f, float dt)
         if (on < 0) turn = turn < 0 ? -bend : bend;
         turn = fm_clampf(turn, -bend, bend);
         v = fm_minf(1 / (q * AHEAD), top) * (on < .3f ? .55f : 1);
-        if (po.seq < SQ_REC) v *= 1 - po.freeze;
+        if (po.seq < SQ_REC) v *= (1 - po.freeze) * (po.wake > 0 ? 1.0f : 0.0f);      /* (they swim until the last of them is gone) */
         f->v += fm_clampf(v - f->v, -420 * h, 260 * h);
         v = f->v * h;
         turn *= v;
@@ -357,12 +367,28 @@ static void fish_step(fish_t *f, float dt)
         fish_trail(f);
     }
 }
+/* the northern lights: green, blue, violet, rose, and back the way they came; t in turns */
+static uint16_t aurora_at(float t)
+{
+    static const uint8_t C[6][3] = {{70, 240, 160}, {56, 190, 236}, {146, 92, 255}, {246, 98, 190}, {146, 92, 255}, {56, 190, 236}};
+    const uint8_t *a, *b;
+    float q;
+    int32_t i;
+    t -= (float)(int32_t)t;
+    if (t < 0) t += 1;
+    i = (int32_t)(t * 6) % 6;
+    q = t * 6 - (float)i;
+    a = C[i]; b = C[(i + 1) % 6];
+    return RGB((int32_t)(a[0] + (b[0] - a[0]) * q), (int32_t)(a[1] + (b[1] - a[1]) * q), (int32_t)(a[2] + (b[2] - a[2]) * q));
+}
 static void fish_draw(const fish_t *f, int shadow, float al)
 {
     static pt_t p[TRN], v[POLY_MAX];
     const float ph = f->ph, ox = shadow ? 4 + po.depth * 6 : 0, oy = shadow ? 6 + po.depth * 11 : 0;
     const float body_al = (shadow ? .22f : f->al) * al;
     const uint16_t dark = RGB(2, 9, 12), fin = shadow ? dark : f->fin;
+    const float sky = po.ft * .05f;      /* (once round in 20 s) */
+    const int lights = f->wake == 2 && !shadow;
     float c, s, w;
     int32_t i, k, n;
     for (i = 0; i < TRN; i++) {          /* the swimming: a wave growing toward the tail */
@@ -371,11 +397,11 @@ static void fish_draw(const fish_t *f, int shadow, float al)
         p[i].x = f->p[i].x - s * m + ox;
         p[i].y = f->p[i].y + c * m + oy;
     }
-    if (f->harp && !shadow)              /* the strings in its wake */
-        for (k = -2; k <= 2; k++)
+    if (f->wake == 1 && !shadow)              /* the siren's voices in its wake: you and the two that join */
+        for (k = -1; k <= 1; k++)
             for (i = SPN + 3; i < TRN - 1; i++) {
-                float x0, y0, x1, y1, o0 = (float)k * 3.4f + fm_sinf(po.t * 9 + (float)k * 2 + (float)i * .7f) * (.3f + 2.2f * po.pres),
-                      o1 = (float)k * 3.4f + fm_sinf(po.t * 9 + (float)k * 2 + (float)(i + 1) * .7f) * (.3f + 2.2f * po.pres), g = .8f * (1 - (float)(i - SPN - 3) / (TRN - SPN - 4));
+                float x0, y0, x1, y1, o0 = (float)k * 5.2f + fm_sinf(po.ft * 9 + (float)k * 2 + (float)i * .7f) * (.3f + 2.2f * po.stir),
+                      o1 = (float)k * 5.2f + fm_sinf(po.ft * 9 + (float)k * 2 + (float)(i + 1) * .7f) * (.3f + 2.2f * po.stir), g = .8f * (1 - (float)(i - SPN - 3) / (TRN - SPN - 4));
                 dir_at(p, TRN, i, &c, &s); x0 = p[i].x - s * o0; y0 = p[i].y + c * o0;
                 dir_at(p, TRN, i + 1, &c, &s); x1 = p[i + 1].x - s * o1; y1 = p[i + 1].y + c * o1;
                 dir_at(p, TRN, i, &c, &s);
@@ -395,20 +421,20 @@ static void fish_draw(const fish_t *f, int shadow, float al)
                 curve(v, &n, l * .35f, l * .05f, l * .6f, l * .5f, l, l * .42f);
                 curve(v, &n, l * .86f, l * .2f, l * .7f, l * .06f, l * .5f, 0);
                 place(v, n, p[SPN - 2].x, p[SPN - 2].y, c2, s2, (float)k);
-                poly(v, n, fin, body_al * .42f);
+                poly(v, n, lights ? aurora_at(sky + .55f - .22f * (float)i + .06f * (float)k) : fin, body_al * (f->wake == 2 ? .6f : .42f));
             }
     }
     for (i = 0; i < 2; i++)              /* the fins */
         for (k = -1; k <= 1; k += 2) {
             const int32_t at = i ? (int32_t)(.6f * SPN) : (int32_t)(.27f * SPN);
-            const float l = f->fl * (i ? .55f : 1), an = (i ? .5f : .8f) + fm_sinf(po.t * 1.7f + (float)k) * .14f + .25f * po.pres, cs = fm_cosf(an), sn = fm_sinf(an) * (float)k;
+            const float l = f->fl * (i ? .55f : 1), an = (i ? .5f : .8f) + fm_sinf(po.ft * 1.7f + (float)k) * .14f + .25f * po.stir, cs = fm_cosf(an), sn = fm_sinf(an) * (float)k;
             dir_at(p, TRN, at, &c, &s);
             w = koi_w((float)at / SPN, f->W) * .75f * (float)k;
             v[0].x = v[0].y = 0; n = 1;
             curve(v, &n, l * .3f, -l * .36f, l * .8f, -l * .32f, l, -l * .04f);
             curve(v, &n, l * .85f, l * .16f, l * .4f, l * .18f, 0, 0);
             place(v, n, p[at].x - s * w, p[at].y + c * w, c * cs - s * sn, s * cs + c * sn, (float)k);
-            poly(v, n, fin, body_al * .55f);
+            poly(v, n, lights ? aurora_at(sky + .12f + .2f * (float)i + .06f * (float)k) : fin, body_al * (f->wake == 2 ? .66f : .55f));
         }
     for (n = 0, i = 0; i < SPN; i++) { dir_at(p, TRN, i, &c, &s); w = koi_w(((float)i + .15f) / SPN, f->W); v[n].x = p[i].x - s * w; v[n++].y = p[i].y + c * w; }
     for (i = SPN - 1; i >= 0; i--) { dir_at(p, TRN, i, &c, &s); w = koi_w(((float)i + .15f) / SPN, f->W); v[n].x = p[i].x + s * w; v[n++].y = p[i].y - c * w; }
@@ -426,7 +452,7 @@ static void fish_draw(const fish_t *f, int shadow, float al)
             v[n].x = p[j].x + (p[j + 1].x - p[j].x) * q - s * h;
             v[n++].y = p[j].y + (p[j + 1].y - p[j].y) * q + c * h;
         }
-        poly(v, n, f->spot, body_al * po.voice);
+        poly(v, n, lights ? aurora_at(sky + .2f * (float)k) : f->spot, body_al * po.voice);
     }
     for (n = 0, i = (int32_t)(.36f * SPN); i < (int32_t)(.7f * SPN); i++) { dir_at(p, TRN, i, &c, &s); v[n].x = p[i].x - s * .55f; v[n++].y = p[i].y + c * .55f; }
     for (i = (int32_t)(.7f * SPN) - 1; i >= (int32_t)(.36f * SPN); i--) { dir_at(p, TRN, i, &c, &s); v[n].x = p[i].x + s * .55f; v[n++].y = p[i].y - c * .55f; }
@@ -504,10 +530,10 @@ static void lily_draw(int32_t i, float g)
 }
 
 /* -------- the picture -------- */
-static void ring_add(float x, float y, int big)
+static void ring_add(float x, float y, int soft)    /* soft: no drop falls, one faint ring, wide and slow */
 {
     uint32_t k = po.ring_at++ % NRING;
-    po.ring[k].x = x; po.ring[k].y = y; po.ring[k].t = 0; po.ring[k].big = (uint8_t)big;
+    po.ring[k].x = x; po.ring[k].y = y; po.ring[k].t = 0; po.ring[k].soft = (uint8_t)soft;
 }
 static void pond_kind(int32_t k)
 {
@@ -516,7 +542,7 @@ static void pond_kind(int32_t k)
     po.kind = k;
     po.nf = k == V_TWINS ? 2 : 1;
     for (i = 0; i < po.nf; i++) {
-        po.f[i] = KIND[i ? 6 : k];
+        po.f[i] = KIND[i ? V_N : k];
         po.f[i].a += a;
         way_lap();
         if (po.seq >= SQ_REC) po.f[i].a = (way_turn() + (i ? .5f : 0) + .75f) * FM_TWO_PI;
@@ -541,6 +567,7 @@ static void pond_kind(int32_t k)
         po.f[i].v = po.seq >= SQ_REC ? 333 / po.lap : po.f[i].sp * .55f * po.f[i].r;
     }
     po.fade = 0;
+    po.calm = 0;                         /* (a koi just chosen shows itself) */
 }
 static void pond_step(float dt, const au_status_t *st)
 {
@@ -548,8 +575,14 @@ static void pond_step(float dt, const au_status_t *st)
     po.t += dt;
     if (po.t > 5026.5f) po.t -= 5026.548f;
     po.fade = fm_minf(1, po.fade + dt * 1.8f);
+    /* the koi come out to listen: while there is no sound the pond is empty; what stirs the moon calls them */
+    po.calm = fm_minf(99, po.calm + dt);
+    if (st->drop_n != po.drop_seen || po.playing || st->seq >= SQ_REC || (st->presence > .1f && po.mic > .03f) || (po.kind == V_LOON && st->sung > 0)) po.calm = 0;
+    po.wake = po.calm < REST_AFTER ? fm_minf(1, po.wake + dt * .4f) : fm_maxf(0, po.wake - dt * .45f);
+    if (po.wake > 0) po.ft += dt;
+    if (po.ft > 5026.5f) po.ft -= 5026.548f;
     po.depth = near_to(po.depth, set.c.depth, .15f);
-    po.glow = near_to(po.glow, set.c.glow, .15f);
+    po.glow = near_to(po.glow, set.c.answer, .15f);
     po.rip = near_to(po.rip, set.c.ripples, .15f);
     po.voice = near_to(po.voice, .12f + .88f * set.c.voice, .15f);
     po.freeze = near_to(po.freeze, ctl.freeze ? 1 : 0, .2f);
@@ -557,6 +590,12 @@ static void pond_step(float dt, const au_status_t *st)
     if (po.mic_to <= 0 && po.mic < .03f) po.mic = 0;
     po.cloud += ((po.mic_to < 0 ? 1.0f : 0.0f) - po.cloud) * fm_minf(1, dt * 2.4f);
     po.pres = near_to(po.pres, st->presence, .3f);
+    /* what stirs the koi: your voice, or the notes played: each one a push, a run of them a good pace, a held key a little */
+    po.call = po.kind != V_LOON ? 0 : st->sung > 0 ? 2.5f : st->drop_n != po.drop_seen && po.call > 0 ? fm_maxf(po.call, 1.2f) : fm_maxf(0, po.call - dt);
+    po.call_ring = po.call > 0 ? po.call_ring - dt : 0;
+    if (st->drop_n != po.drop_seen && (po.call <= 0 || po.keyed)) po.push = fm_minf(1, po.push + .4f);
+    else po.push = fm_maxf(po.playing ? .35f : 0, po.push - dt * .6f);
+    { const float q = fm_maxf(po.pres, po.push); po.stir += (q - po.stir) * fm_minf(1, dt * (q > po.stir ? 6.0f : 1.6f)); }
     way_step(dt, st);
     for (i = 0; i < po.nf; i++) fish_step(&po.f[i], dt);
     for (i = 0; i < NRING; i++) if (po.ring[i].t >= 0) { po.ring[i].t += dt * (1 - .9f * po.freeze); if (po.ring[i].t > 5) po.ring[i].t = -1; }
@@ -572,10 +611,14 @@ static void pond_step(float dt, const au_status_t *st)
             ring_add(x, y, 0);
             continue;
         }
+        if (po.call > 0 && !po.keyed) {  /* the loon's call: not a ring for every note, but one now and then, from where it is */
+            if (po.call_ring <= 0) { ring_add(po.f[0].p[0].x, po.f[0].p[0].y, 1); po.call_ring = 1.3f; }
+            continue;
+        }
         ring_add(fm_clampf(120 + (nt - 72) * 4.6f, 14, 226), 48 + (float)((po.seed >> 16) % 140u), 0);
     }
     for (i = 0; i < 2; i++) {
-        const float m = po.mic < .02f ? 0 : i ? st->sung : st->heard;   /* (what does not stir the moon is not a note) */
+        const float m = po.mic < .02f && !(i && po.kind == V_LOON) ? 0 : i ? st->sung : st->heard;   /* (what does not stir the moon is not a note) */
         if (m > 0) po.note[i] = m;
         if (i) po.root = (int32_t)(st->root + .5f);
         po.note_al[i] = near_to(po.note_al[i], m > 0 ? 1 : 0, m > 0 ? .5f : .12f);
@@ -704,16 +747,24 @@ static void way_notes(int over)          /* the koi swim over the resting ones; 
 }
 static void pond_band(int32_t y0, uint32_t held, int32_t note0)
 {
+    const float seen = po.wake * po.wake * (3 - 2 * po.wake);
     int32_t i, k, n;
     pby = y0;
     pond_water();
     moon_draw(po.cloud);
     if (po.orbit > .02f && po.seq_n) { way_draw(); way_notes(0); }
-    for (i = 0; i < po.nf; i++) fish_draw(&po.f[i], 1, po.fade);
-    for (i = 0; i < po.nf; i++) fish_draw(&po.f[i], 0, po.fade);
+    if (seen > .004f) {
+        for (i = 0; i < po.nf; i++) fish_draw(&po.f[i], 1, po.fade * seen);
+        for (i = 0; i < po.nf; i++) fish_draw(&po.f[i], 0, po.fade * seen);
+    }
     for (i = 0; i < NRING; i++) {
         float a = po.ring[i].t;
         if (a < 0) continue;
+        if (po.ring[i].soft) {
+            const float b = a * (1 / 3.6f), q = (1 - b) * (1 - b);
+            if (b < 1) ring_draw(po.ring[i].x, po.ring[i].y, 4 + 50 * (1 - q), 1.5f - b * .6f, RGB(220, 235, 234), .34f * q * fm_minf(1, a * 3));
+            continue;
+        }
         if (a < .16f) { float z = 1 - a / .16f; disc(po.ring[i].x, po.ring[i].y - z * z * 18, 1.4f + z * 1.6f, RGB(230, 243, 241), 1 - z * .5f); continue; }
         n = 1 + (int32_t)(po.rip * 4.4f);
         for (k = 0; k < n; k++) {
@@ -727,11 +778,11 @@ static void pond_band(int32_t y0, uint32_t held, int32_t note0)
     for (i = 0; i < 6; i++) if (po.lily[i] > .04f) lily_draw(i, po.lily[i]);
     note_pad(0);
     note_pad(1);
-    n = (int32_t)(po.glow * (po.kind == V_PIXIE ? 26 : 11) + (po.kind == V_PIXIE ? 4 : 0));   /* fireflies: GLOW */
+    n = (int32_t)(po.glow * (po.kind == V_PIXIE ? 26 : 11) + (po.kind == V_PIXIE ? 4 : 0));   /* fireflies: ANSWER */
     for (i = 0; i < n; i++) {
         float fi = (float)i, x = 120 + fm_sinf(po.t * .13f * (1 + (float)(i % 3) * .3f) + fi * 2.4f) * 108, y = 120 + fm_cosf(po.t * .11f * (1 + (float)(i % 4) * .25f) + fi * 1.7f) * 106;
         float b = .5f + .5f * fm_sinf(po.t * 1.1f + fi * 1.9f), l;
-        l = .15f + .85f * b * b + (po.kind == V_PIXIE ? .5f * po.pres : 0);
+        l = .15f + .85f * b * b + (po.kind == V_PIXIE ? .5f * po.stir : 0);
         if (y < (float)pby - 9 || y > (float)(pby + BAND + 9)) continue;
         glow_at(x, y, 8, GOLD, .34f * l);
         disc(x, y, .9f, RGB(255, 243, 200), fm_minf(1, .95f * l));

@@ -65,10 +65,11 @@ static void verdict(const char *what, double vmax)
 static void add(int note) { N[nn].at = beat; N[nn++].note = note; show(); }
 int main(void)
 {
-    static const char *const K[] = {"pixie", "stone", "harp", "ghost", "twins", "butterfly"};
+    static const char *const K[] = {"pixie", "stone", "siren", "ghost", "twins", "queen moth", "loon", "aurora"};
+    po.playing = 1;                      /* (sound all the while; in silence: the last checks) */
     set.c.tempo = 100; set.c.bars = 1; set.c.time = .5f; set.c.glow = .3f;
     for (int i = 0; i < NRING; i++) po.ring[i].t = -1;
-    for (int k = 0; k < 6; k++) for (int bars = 0; bars < 4; bars++) {
+    for (int k = 0; k < V_N; k++) for (int bars = 0; bars < 4; bars++) {
         char w[64]; double vm = 240;
         for (int go = 0; go < 60; go++) {        /* begun wherever the koi happen to be */
             set.c.kind = (float)k; set.c.bars = (float)bars; set.c.tempo = 100; nn = 0; playing = SQ_OFF; beat = 0;
@@ -84,6 +85,28 @@ int main(void)
     set.c.tempo = 100; set.c.bars = 1; beat = 0; for (int i = 0; i < 12; i++) { playing = playing ? SQ_OFF : SQ_PLAY; beat = 0; run(.8, 0); } verdict("twins, SEQ on and off", 260);
     ctl.freeze = 1; playing = SQ_OFF; run(4, 0); ctl.freeze = 0; run(3, 0); verdict("twins, frozen", 260);
     for (int i = 0; i < 40; i++) { st.presence = (float)(i % 3) * .5f; run(.4, 0); } verdict("twins, singing", 260);
-    playing = SQ_PLAY; beat = 0; for (int i = 0; i < 24; i++) { pond_kind(i % 6); set.c.kind = (float)(i % 6); run(1.1, 0); } verdict("koi changed while it plays", 260);
+    playing = SQ_PLAY; beat = 0; for (int i = 0; i < 24; i++) { pond_kind(i % V_N); set.c.kind = (float)(i % V_N); run(1.1, 0); } verdict("koi changed while it plays", 260);
+    playing = SQ_OFF; nn = 0; st.presence = 0;
+    for (int k = 0; k < V_N; k++) {      /* the keys alone liven it as a voice does */
+        float a0, slow, keys, sung; set.c.kind = (float)k; pond_kind(k); po.playing = 1; po.push = po.stir = 0; run(4, 0); a0 = po.f[0].a; run(3, 0); slow = po.f[0].a - a0;
+        for (int i = 0; i < 6; i++) { st.drop_n++; run(.35, 0); } a0 = po.f[0].a; for (int i = 0; i < 9; i++) { st.drop_n++; run(.333, 0); } keys = po.f[0].a - a0;
+        po.playing = 0; st.presence = 1; run(5, 0); a0 = po.f[0].a; st.drop_n++; run(3, 0); sung = po.f[0].a - a0; st.presence = 0;
+        printf("%s %-10s round in 3 s: a key held %.2f, keys played %.2f, sung to %.2f rad\n", keys > slow * 1.35f && keys > .7f * sung ? "ok  " : "FAIL", K[k], slow, keys, sung); bad |= !(keys > slow * 1.35f && keys > .7f * sung);
+    }
+    verdict("keys played", 260);
+    {                                    /* the loon's call is calm to see; your own keys ring as ever */
+        int calm, keyed, other; uint32_t r0; set.c.kind = V_LOON; pond_kind(V_LOON); run(1, 0);
+        r0 = po.ring_at; st.sung = 72; for (int i = 0; i < 20; i++) { st.drop_n++; run(.2, 0); } calm = (int)(po.ring_at - r0);
+        r0 = po.ring_at; po.keyed = 1; for (int i = 0; i < 10; i++) { st.drop_n++; run(.2, 0); } keyed = (int)(po.ring_at - r0); po.keyed = 0; st.sung = 0;
+        set.c.kind = V_SIREN; pond_kind(V_SIREN); r0 = po.ring_at; for (int i = 0; i < 10; i++) { st.drop_n++; run(.2, 0); } other = (int)(po.ring_at - r0);
+        printf("%s loon calls 20 notes in 4 s: %d rings; 10 keys: %d; another koi's 10: %d\n", calm >= 2 && calm <= 4 && keyed == 10 && other == 10 ? "ok  " : "FAIL", calm, keyed, other); bad |= !(calm >= 2 && calm <= 4 && keyed == 10 && other == 10);
+    }
+    for (int k = 0; k < V_N; k++) {
+        set.c.kind = (float)k; pond_kind(k); po.playing = 1; run(3, 0); po.playing = 0; run(9, 0);
+        { const pt_t a = po.f[0].p[0], z = po.f[0].p[SPN - 1]; const float ph = po.f[0].ph, ft = po.ft; int ok; run(5, 0);
+          ok = po.wake == 0 && hypot(po.f[0].p[0].x - a.x, po.f[0].p[0].y - a.y) < .3 && hypot(po.f[0].p[SPN - 1].x - z.x, po.f[0].p[SPN - 1].y - z.y) < .3 && fabs(po.f[0].ph - ph) < .05 && po.ft == ft;
+          printf("%s %s in silence: gone, and waiting\n", ok ? "ok  " : "FAIL", K[k]); bad |= !ok; }
+        po.playing = 1; run(1, 0); const float half = po.wake; run(1.8, 0); { const int ok = half > .25f && half < .6f && po.wake > .95f; printf("%s     a sound: slowly here, in 2 to 3 s\n", ok ? "ok  " : "FAIL"); bad |= !ok; } run(3, 0); verdict("     leaving and coming back", 260);
+    }
     return bad;
 }

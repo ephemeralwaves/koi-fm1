@@ -41,7 +41,7 @@ bar.className = "bar";
       const stream = await navigator.mediaDevices.getUserMedia({ audio });
       try {
         const src = ac.createMediaStreamSource(stream);
-        const mic = new AudioWorkletNode(ac, "aureole-mic", { numberOfInputs: 1, numberOfOutputs: 1 });
+        const mic = new AudioWorkletNode(ac, "koi-mic", { numberOfInputs: 1, numberOfOutputs: 1 });
         src.connect(mic).connect(ac.destination);          // (its output is silence: connected so that it runs)
         live = { stream, src, mic };
       } catch (e) { stream.getTracks().forEach((t) => t.stop()); throw e; }

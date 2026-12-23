@@ -5,11 +5,21 @@
 
 #define SIN_N 1024
 static float sin_t[SIN_N + 1];
+/* for the tables, as it starts (in the FM-1's flash with them): x from 0 to 2 pi, right to the last bits of a float */
+static __attribute__((noinline)) float boot_sin(float x)
+{
+    float q;
+    if (x > FM_PI) x -= FM_TWO_PI;
+    if (x > 0.5f * FM_PI) x = FM_PI - x;
+    if (x < -0.5f * FM_PI) x = -FM_PI - x;
+    q = x * x;
+    return x * (1 + q * (-1.0f / 6 + q * (1.0f / 120 + q * (-1.0f / 5040 + q * (1.0f / 362880 - q * (1.0f / 39916800))))));
+}
 static void sin_init(void)
 {
     int i;
     for (i = 0; i <= SIN_N; i++)
-        sin_t[i] = fm_sinf((float)i * (FM_TWO_PI / SIN_N));
+        sin_t[i] = boot_sin((float)i * (FM_TWO_PI / SIN_N));
 }
 static inline float sin1(float turns)    /* interpolated; |turns| < 1e6 */
 {
@@ -21,6 +31,12 @@ static inline float sin1(float turns)    /* interpolated; |turns| < 1e6 */
     i &= SIN_N - 1;
     return sin_t[i] + (sin_t[i + 1] - sin_t[i]) * f;
 }
+static inline float sinp(float turns)    /* the same for 0 <= turns < 1, where most of the work is */
+{
+    const float x = turns * SIN_N;
+    const int32_t i = (int32_t)x;
+    return sin_t[i] + (sin_t[i + 1] - sin_t[i]) * (x - (float)i);
+}
 static inline float sat(float x)         /* tanh, within 2.5 % */
 {
     float q;
@@ -30,7 +46,11 @@ static inline float sat(float x)         /* tanh, within 2.5 % */
     return x * (27.0f + q) / (27.0f + 9.0f * q);
 }
 /* (one copy each: the engine's RAM is 32 KB, and these run a few times a block) */
+#ifdef __clang__
+#define ONCE static __attribute__((noinline, unused, minsize))   /* (small rather than fast) */
+#else
 #define ONCE static __attribute__((noinline, unused))
+#endif
 ONCE float pole(float seconds, float rate) { return 1.0f - fm_expf(-1.0f / (seconds * rate)); }
 ONCE float pole_hz(float hz) { return 1.0f - fm_expf(-FM_TWO_PI * hz / AU_SR); }
 ONCE float mtof(float m) { return 440.0f * fm_exp2f((m - 69.0f) * (1.0f / 12.0f)); }

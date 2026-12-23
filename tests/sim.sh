@@ -44,7 +44,10 @@ wait 900
 shot 05_lilies_glow.png
 turn PRESET 1
 wait 1200
-shot 06_butterfly.png
+shot 06_queen_moth.png
+turn PRESET 1
+wait 2600
+shot 06b_loon.png
 turn PRESET 1
 wait 2600
 shot 07_pixie.png
@@ -56,7 +59,7 @@ wait 2600
 shot 08_stone_rain.png
 turn PRESET 1
 wait 2600
-shot 09_harp.png
+shot 09_siren.png
 turn PRESET 1
 turn K2 30
 wait 2600
@@ -192,7 +195,6 @@ wait 1200
 shot seq_6.png
 turn PRESET -1
 turn PRESET -1
-turn PRESET -1
 tap SEQ
 tap SEQ
 turn K1 1
@@ -200,15 +202,65 @@ turn K2 40
 wait 11000
 tap HOME
 wait 2400
-shot seq_7_harp4.png
+shot seq_7_siren4.png
 tap SEQ
 tap SEQ
 turn K1 -2
 wait 4000
 tap HOME
 wait 2300
-shot seq_8_harp1.png
+shot seq_8_siren1.png
 T
-for k in tour howl moon; do "$S" $k.txt . > $k.log 2>&1 & done
+# INPUT is kept over a power-on without SAVE, but a computer on the cable, or HOME held, gets the port (updates)
+cat > input.txt <<'T'
+usb unplug
+wait 4000
+expect usbh 0
+press HOME
+wait 800
+release HOME
+turn K1 1
+wait 300
+expect usbh 1
+tap HOME
+turn PRESET 1
+wait 300
+reboot
+wait 2000
+expect usbh 0
+shot input_1_before.png
+wait 2000
+expect usbh 1
+shot input_2_after.png
+usb plug
+reboot
+wait 6000
+expect usbh 0
+usb unplug
+reboot
+press HOME
+wait 1000
+release HOME
+wait 5000
+expect usbh 0
+shot input_3_home.png
+tap HOME
+reboot
+wait 4000
+expect usbh 1
+press HOME
+wait 800
+release HOME
+turn K1 -1
+wait 300
+expect usbh 0
+reboot
+wait 6000
+expect usbh 0
+T
+for k in tour howl moon input; do "$S" $k.txt . > $k.log 2>&1 & done
 wait
 cat tour.log howl.log
+grep -E "FAIL|line " input.log && exit 1
+[ "$(grep -c "ok .*usbh" input.log)" = 9 ] || { echo "FAIL input"; cat input.log; exit 1; }
+echo "ok   INPUT: kept over a power-on; a computer or HOME gets the port"

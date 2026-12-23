@@ -1,6 +1,6 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "aureole", "runtimeExecutable": "python", "runtimeArgs": ["tools/play.py", "8097", "--no-open"], "port": 8097 }
+    { "name": "koi", "runtimeExecutable": "python", "runtimeArgs": ["tools/play.py", "8097", "--no-open"], "port": 8097 }
   ]
 }

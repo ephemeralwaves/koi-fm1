@@ -93,12 +93,11 @@ static void ps_run(ps_t *v, float *l, float *r, int32_t n, float pin, float pout
 #define FG_N 8
 static struct { float age, dage, ph, dph, gl, gr; int32_t on; } fg[FG_N];
 static float fg_wait;
-static void sparks(float *l, float *r, int32_t n, float twinkle, float memory)
+ONCE void spark(float twinkle, float memory)             /* one more */
 {
     static const float RATE[4] = {2, 2, 3, 4};
-    int32_t i, k;
-    fg_wait -= (float)n;
-    if (fg_wait <= 0 && (E.presence > 0.05f || memory > 0.05f) && twinkle + memory > 0.02f) {
+    int32_t k;
+    if ((E.presence > 0.05f || memory > 0.05f) && twinkle + memory > 0.02f) {
         for (k = 0; k < FG_N && fg[k].on; k++) {}
         if (k < FG_N) {
             float pan = rnd01(&vseed), len, rate, g;
@@ -123,51 +122,83 @@ static void sparks(float *l, float *r, int32_t n, float twinkle, float memory)
             fg[k].on = 1;
         }
     }
+}
+static void sparks(float *l, float *r, int32_t n, float twinkle, float memory)
+{
+    int32_t i, k;
+    fg_wait -= (float)n;
+    if (fg_wait <= 0) spark(twinkle, memory);
     for (k = 0; k < FG_N; k++) {
+        float age = fg[k].age, ph = fg[k].ph;
+        const float dage = fg[k].dage, dph = fg[k].dph, gl = fg[k].gl, gr = fg[k].gr;
         if (!fg[k].on) continue;
         for (i = 0; i < n; i++) {
-            float s = ring_at(vw + (uint32_t)i, fg[k].age + 1.0f) * hann[(int32_t)fg[k].ph];
-            l[i] += s * fg[k].gl;
-            r[i] += s * fg[k].gr;
-            fg[k].age += fg[k].dage;
-            fg[k].ph += fg[k].dph;
-            if (fg[k].ph >= HANN_N || fg[k].age < 0 || fg[k].age > AU_RING - 400) { fg[k].on = 0; break; }
+            float s = ring_at(vw + (uint32_t)i, age + 1.0f) * hann[(int32_t)ph];
+            l[i] += s * gl;
+            r[i] += s * gr;
+            age += dage;
+            ph += dph;
+            if (ph >= HANN_N || age < 0 || age > AU_RING - 400) { fg[k].on = 0; break; }
         }
+        fg[k].age = age;
+        fg[k].ph = ph;
     }
 }
 
-/* the ghost: the mouth's shape on breath. Bands of the voice open the same bands of noise */
+/* the ghost: the mouth's shape on breath. Bands of the voice open the same bands of noise. It is noise, so half the rate
+ * does (every second sample, the ones between drawn straight), and in silence nothing runs: it was the dearest koi */
 #define WB 9
 static svf_t wa[WB], wn[WB];
 static svfc_t wc[WB];
-static float we[WB];
+static float we[WB], w_l, w_r, w_quiet;
 static void whisper(const float *mic, float *l, float *r, int32_t n, float g)
 {
-    const float ea = pole(0.012f, AU_SR);
+    static float hx[128], hl[128], hr[128];
+    const float ea = pole(0.012f, 0.5f * AU_SR);
+    const int32_t h = n >> 1;
+    float top = 0;
     int32_t i, k;
     if (g < 0.001f) return;
+    for (i = 0; i < h; i++) {
+        hx[i] = 0.5f * (mic[2 * i] + mic[2 * i + 1]);
+        hl[i] = hr[i] = 0;
+        top = fm_maxf(top, fm_fabsf(hx[i]));
+    }
+    w_quiet = top > 2e-5f ? 0.0f : w_quiet + (float)n;
+    if (w_quiet > 0.25f * AU_SR) {       /* (a quarter of a second on, the last breath is out) */
+        for (k = 0; k < WB; k++) wa[k].a = wa[k].b = wn[k].a = wn[k].b = we[k] = 0;
+        w_l = w_r = 0;
+        return;
+    }
     for (k = 0; k < WB; k++) {
-        const float gg = g * (2.0f + 0.35f * (float)k), pl = (k & 1) ? 1.0f : 0.6f, pr = (k & 1) ? 0.6f : 1.0f;
+        const float gg = 0.707f * g * (2.0f + 0.35f * (float)k), pl = (k & 1) ? 1.0f : 0.6f, pr = (k & 1) ? 0.6f : 1.0f;
         float e = we[k];
-        for (i = 0; i < n; i++) {
-            float a = svf_bp(&wa[k], &wc[k], mic[i]), b;
+        for (i = 0; i < h; i++) {
+            float a = svf_bp(&wa[k], &wc[k], hx[i]), b;
             e += (fm_fabsf(a) - e) * ea;
             b = svf_bp(&wn[k], &wc[k], noise(&vseed)) * e * gg;
-            l[i] += b * pl;
-            r[i] += b * pr;
+            hl[i] += b * pl;
+            hr[i] += b * pr;
         }
         we[k] = e;
     }
+    for (i = 0; i < h; i++) {
+        l[2 * i] += 0.5f * (w_l + hl[i]);
+        r[2 * i] += 0.5f * (w_r + hr[i]);
+        l[2 * i + 1] += w_l = hl[i];
+        r[2 * i + 1] += w_r = hr[i];
+    }
 }
 
+static void (*volatile far_set)(svfc_t *, float, float) = svf_set;   /* (voice_init is in the flash, svf_set in the RAM) */
 static void voice_init(int16_t *ring)
 {
     static const float HZ[WB] = {260, 420, 680, 1050, 1600, 2350, 3400, 4900, 7000};
     int32_t i;
     vring = ring;
     for (i = 0; i < AU_RING; i++) ring[i] = 0;
-    for (i = 0; i <= HANN_N; i++) { float s = sin1(0.5f * (float)i / HANN_N); hann[i] = s * s; }
-    for (i = 0; i < WB; i++) svf_set(&wc[i], HZ[i], 3.2f);
+    for (i = 0; i <= HANN_N; i++) { float s = boot_sin(FM_PI * (float)i / HANN_N); hann[i] = s * s; }
+    for (i = 0; i < WB; i++) far_set(&wc[i], 2.0f * HZ[i], 3.2f);   /* (at half the rate) */
 }
 static void ring_put(const float *mic, int32_t n)
 {
