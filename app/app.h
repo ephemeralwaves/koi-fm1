@@ -11,6 +11,7 @@
 #define APP_CANVAS_PX (240u * 80u)
 #define APP_USB_ROUTE                    /* the USB audio (the interface's, or a computer's) is the engine's input */
 #define APP_USB_STATS
+#define APP_WEB                          /* web.c: the browser version's microphone */
 #define FM1B_ERASE_SLICED 1              /* a save's erase in ~1 ms windows, the sound on between them */
 
 /* the store: at murmur's places (SAVE replaces its power-on settings; its user presets, 0xDE000, are not touched) */

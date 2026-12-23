@@ -26,7 +26,11 @@ Hold HOME, turn any knob: INPUT = INTERFACE. It is never saved: power-on is alwa
 
     sh tools/build.sh           # app/build/aureole.fwsc
     sh tools/build.sh --host    # the simulator; then sh tests/sim.sh
+    sh tools/build.sh --web     # the browser version; then (Windows too) python tools/play.py
     sh tests/run_tests.sh       # the engine's tests
+
+The browser version runs the same code, with a button for the computer's microphone. It says nothing about the FM-1's
+speed or its USB. It needs [Emscripten](https://emscripten.org) (6.0.10 used) in `~/halo-fm1/emsdk`.
 
 `tools/fetch_platform.sh` fetches fm1-base and felucca-bsp at the commits murmur pins, with murmur's USB audio patches.
 

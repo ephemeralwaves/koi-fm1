@@ -139,18 +139,27 @@ void app_init(void)
     plat_usb_audio_route(1);             /* the USB audio is the engine's input */
 }
 
+#ifdef PLAT_WEB                          /* the browser version (web.c): the page's microphone, while it is on */
+static const int32_t *web_mic_block(void);
+static int web_mic_live(void);
+#else
+#define web_mic_block() ((const int32_t *)0)
+#define web_mic_live() 0
+#endif
+
 /* ----------------------------------------------------------------- audio --- */
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     const float g = (float)master_q12 * (1.0f / 4096.0f);
     static uint32_t over, rest;
     uint32_t i, t0 = plat_ticks24(), d;
+    const int32_t *in = web_mic_block();
     if (panicked || rest) {
         if (rest) rest--;
         for (i = 0; i < 2u * n; i++) lr[i] = 0;
         return;
     }
-    au_process(&ctl, plat_usb_audio_in(), lr, n);
+    au_process(&ctl, in ? in : plat_usb_audio_in(), lr, n);
     d = plat_ticks24() - t0;
     if (d > rend_pk) rend_pk = d;
     /* a safety: were the engine too slow, block after block, the main loop would starve, and with it the update over
@@ -595,7 +604,7 @@ void app_frame(void)
         uint32_t drops;
         plat_usb_audio_stats(&s);
         drops = s.out_underruns + s.out_overruns;
-        ui.pk_rate = s.out_packets - ui.pk_last;
+        ui.pk_rate = web_mic_live() ? 1u : s.out_packets - ui.pk_last;
         ui.drop_rate = drops - ui.drop_last;
         ui.pk_last = s.out_packets;
         ui.drop_last = drops;
