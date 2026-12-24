@@ -9,5 +9,6 @@
   ],
   "image": "docs/screen.png",
   "color": "#5FE0C0",
-  "sounds": "none"
+  "sounds": "none",
+  "verify": "hub-930c4229"
 }

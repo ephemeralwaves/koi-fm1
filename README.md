@@ -257,15 +257,15 @@ What KOI was made with:
 |---|---|
 | M-VAVE FM-1 (flash chip 0x856014, Puya P25Q80) | the instrument |
 | 3.5 mm microphone | hears you |
-| UGREEN USB sound card | turns the microphone into USB audio |
-| AKWOR USB-C OTG/PD splitter | joins the sound card and the power to the FM-1's one USB-C port |
+| [UGREEN USB sound card](https://www.amazon.com/dp/B01N905VOY) | turns the microphone into USB audio |
+| [AKWOR USB-C OTG/PD splitter](https://www.amazon.com/dp/B0CPLCSWCC) | joins the sound card and the power to the FM-1's one USB-C port |
 | USB power bank | powers the sound card through the splitter: the FM-1 gives its port no power |
 | headphones | so that the microphone does not hear the koi and howl |
 
 Microphone -> sound card -> splitter (with the power bank in its PD socket) -> FM-1. Other makes of the same parts should
-do; only these were used.
+do; only these were used. The sound card must send 16-bit sound at 44.1 or 48 kHz. The links are plain ones: nobody earns from them.
 
-INTERFACE is remembered, and comes back about 3 seconds after power-on.
+OPTIONS keeps INPUT on INTERFACE by itself: it comes back about 3 seconds after power-on.
 
 ## Install
 
