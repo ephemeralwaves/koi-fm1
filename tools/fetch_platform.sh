@@ -4,7 +4,7 @@
 #   platform/fm1-base        charlesvestal/fm1-base  (MPL-2.0)
 #   platform/fm1-base/bsp    hugelton/felucca-bsp    (MPL-2.0), the commit fm1-base itself pins
 # then apply murmur's patches (patches/*/*.patch) to them. Re-running starts from clean copies.
-# See docs/SOURCES.md for licences and provenance.
+# See README.md (Licence and credits).
 set -e
 cd "$(dirname "$0")/.."
 FM1_BASE_REPO=charlesvestal/fm1-base

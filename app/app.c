@@ -10,11 +10,11 @@
  *   REC         hold: loop what sounds; again: a layer over it. Each layer is a lily pad
  *   PLAY        the loop stops / goes on; hold: cleared
  *   ARP         the held keys in turn, on / off, and its page (MODE TEMPO STEP OCTAVES); hold: LATCH
- *   LFO         FREEZE: the vowel stays, the keys play it; hold: a surprise
+ *   LFO         mutes the microphone, and lets it hear again: lit while muted, clouds before the moon
  *   SEQ         the note looper on / off, and its page (BARS DRIFT TEMPO MEMORY); hold: new notes. It waits for a note,
  *               sung or played, keeps BARS bars of them and plays them round as they sounded        SAVE  keep it all for power-on
- *   FX WATER  ENV THROAT  EDIT SCALE  SEL MIC  GLO LEVELS: the other pages; SELECT turns through them
- *   HOME        hold: OPTIONS (SELECT a row, any knob its value, HOME back): INPUT (COMPUTER / INTERFACE: a USB sound
+ *   FX WATER  ENV THROAT  EDIT AUTOTUNE  SEL MIC  GLO LEVELS: the other pages; SELECT turns through them
+ *   HOME        hold: OPTIONS (SELECT a row, any knob its value, HOME back): REC (the loop keeps ALL, or the VOICE alone); INPUT (COMPUTER / INTERFACE: a USB sound
  *               card; the FM-1 gives the port no power). Kept at once. INTERFACE comes back 3 s after power-on, unless a
  *               computer is on the cable or HOME is held: then it is COMPUTER, so the FM-1 can always be updated
  * Part of the unity build (device/unity.c), after the platform: gfx.c and announce.c are in scope. */
@@ -72,14 +72,14 @@ typedef struct {
 #define NAMES(l, p, n) {l, p, 0, (float)(sizeof(n) / sizeof(n[0]) - 1u), 1, F_NAME, n}
 #define NOPAR {0, 0, 0, 0, 0, 0, 0}
 enum { PG_POND, PG_WATER, PG_THROAT, PG_SCALE, PG_MIC, PG_LEVELS, PG_ARP, PG_LOOPS, NPAGES };
-static const char *const PAGE_NAME[NPAGES] = {"POND", "WATER", "THROAT", "SCALE", "MIC", "LEVELS", "ARP", "LOOPS"};
+static const char *const PAGE_NAME[NPAGES] = {"POND", "WATER", "THROAT", "AUTOTUNE", "MIC", "LEVELS", "ARP", "LOOPS"};
 static const pdef_t PD[NPAGES][4] = {
     {PCT("VOICE", S_(voice)), PCT("REVERB", S_(depth)), PCT("ECHO", S_(ripples)), PCT("ANSWER", S_(answer))},
-    {PCT("TIME", S_(time)), PCT("SIZE", S_(size)), PCT("RAIN", S_(rain)), NAMES("PLAYS", S_(instr), INSTR_N)},
-    {{"BODY", S_(body), -1, 1, 0.04f, F_PCT, 0}, {"PITCH", S_(shift), -12, 12, 1, F_INT, 0}, PCT("TUNE", S_(tune)), PCT("FLUTTER", S_(flutter))},
-    {NAMES("KEY", S_(key), NOTE_N), NAMES("SCALE", S_(scale), SCALE_N), NAMES("ORDER", S_(fall), FALL_N), PCT("SHIMMER", S_(glow))},
+    {PCT("ECHO TIME", S_(time)), PCT("ROOM SIZE", S_(size)), PCT("SHIMMER", S_(glow)), NOPAR},
+    {{"BODY", S_(body), -1, 1, 0.04f, F_PCT, 0}, {"PITCH", S_(shift), -12, 12, 1, F_INT, 0}, PCT("AUTOTUNE", S_(tune)), PCT("FLUTTER", S_(flutter))},
+    {NAMES("KEY", S_(key), NOTE_N), NAMES("SCALE", S_(scale), SCALE_N), NAMES("ORDER", S_(fall), FALL_N), NOPAR},
     {{"GAIN", S_(gain_db), -12, 40, 1, F_DB, 0}, PCT("SENSE", S_(sense)), NAMES("GUARD", S_(guard), ONOFF_N), NAMES("SOURCE", S_(src), SRC_N)},
-    {{"OUTPUT", S_(out_db), -40, 6, 1, F_DB, 0}, PCT("DROPS", S_(drops)), PCT("CHOIR", S_(choir)), PCT("LOOP", S_(loop))},
+    {{"OUTPUT", S_(out_db), -40, 6, 1, F_DB, 0}, PCT("DROPS", S_(drops)), PCT("KEY VOICE", S_(choir)), PCT("LOOP REC", S_(loop))},
     {NAMES("MODE", S_(arp_mode), MODE_N), {"TEMPO", S_(tempo), 40, 240, 1, F_BPM, 0}, NAMES("STEP", S_(arp_div), DIV_N), NAMES("OCTAVES", S_(arp_oct), OCTS_N)},
     {NAMES("BARS", S_(bars), BARS_N), PCT("DRIFT", S_(drift)), {"TEMPO", S_(tempo), 40, 240, 1, F_BPM, 0}, PCT("MEMORY", S_(keep))},
 };
@@ -107,7 +107,7 @@ static void settings_defaults(void)
 static int settings_ok(void)             /* every value inside its range (NaN fails too) */
 {
     uint32_t p, k;
-    if (set.magic != SET_MAGIC || (set.host & ~1) || set.c.kind < 0 || set.c.kind >= V_N || set.octave < -2 || set.octave > 2 || !(set.c.chord >= 0 && set.c.chord <= AC_N - 1))
+    if (set.magic != SET_MAGIC || (set.host & ~1) || (set.c.rec & ~1) || set.c.kind < 0 || set.c.kind >= V_N || set.octave < -2 || set.octave > 2 || !(set.c.chord >= 0 && set.c.chord <= AC_N - 1))
         return 0;
     for (p = 0; p < NPAGES; p++)
         for (k = 0; k < 4u; k++) {
@@ -124,7 +124,7 @@ static void settings_newer(void)
     set.c.kind = V_TWINS; set.c.instr = IN_KALIMBA;
     if (!settings_ok()) settings_defaults();
 }
-typedef char nset_is_right[__builtin_offsetof(au_ctl_t, freeze) == NSET * 4u ? 1 : -1];
+typedef char nset_is_right[__builtin_offsetof(au_ctl_t, mute) == NSET * 4u ? 1 : -1];
 
 void app_init(void)
 {
@@ -145,6 +145,7 @@ void app_init(void)
         else if (!settings_ok()) settings_defaults();
     } else if (got != (int)sizeof set || !settings_ok())
         settings_defaults();
+    set.c.rain = 0;                      /* (it had a knob once: notes that fell by themselves) */
     kept = set;
     input_done = 0; input_since = 0;
     palette_set(APP_PALETTE);
@@ -198,9 +199,9 @@ int app_sysex(const uint8_t *p, uint32_t n) { (void)p; (void)n; return 0; }   /*
 /* -------------------------------------------------------------------- UI --- */
 static struct {
     char msg[2][24];
-    uint32_t msg_until, keys, btn, home_at, play_at, arp_at, seq_at, lfo_at, strip_until, hint_until;
-    uint32_t pk_last, drop_last, rate_t, pk_rate, drop_rate, load, seed;
-    uint8_t page, opt, opt_row, home_held, play_held, arp_held, seq_held, lfo_held, host_audio, redraw;
+    uint32_t msg_until, keys, btn, home_at, play_at, arp_at, seq_at, strip_until, hint_until;
+    uint32_t pk_last, drop_last, rate_t, pk_rate, drop_rate, load;
+    uint8_t page, opt, opt_row, home_held, play_held, arp_held, seq_held, host_audio, redraw;
     int8_t hot;                          /* the knob last turned */
 } ui;
 
@@ -288,28 +289,6 @@ static void koi_go(int32_t i)
     ui.hint_until = plat_ms() + 1800u;
     if (ann_on()) app_say("KOI", KOI_N[set.c.kind]);
 }
-static float dice(float lo, float hi)
-{
-    ui.seed = ui.seed * 1664525u + 1013904223u;
-    return lo + (hi - lo) * (float)(ui.seed >> 8) * (1.0f / 16777216.0f);
-}
-static void surprise(void)               /* another koi in other water (not the levels, not the microphone) */
-{
-    ui.seed ^= plat_ms() * 2654435761u;
-    set.c.voice = dice(0.7f, 1);
-    set.c.depth = dice(0.2f, 0.95f);
-    set.c.ripples = dice(0, 0.8f);
-    set.c.glow = dice(0, 0.9f);
-    set.c.time = dice(0.1f, 0.9f);
-    set.c.size = dice(0.2f, 0.9f);
-    set.c.scale = (float)(int32_t)dice(0, AU_SCALES - 0.01f);
-    set.c.body = dice(0, 1) > 0.6f ? dice(-0.6f, 0.6f) : 0;
-    set.c.instr = (float)(int32_t)dice(0, IN_N - 0.01f);
-    set.c.flutter = dice(0, 1) > 0.75f ? dice(0.2f, 0.7f) : 0;
-    koi_go(set.c.kind + 1 + (int32_t)dice(0, V_N - 1.01f));
-    app_say("SURPRISE", KOI_N[set.c.kind]);
-}
-
 /* the USB port (after murmur): a computer's sound card, or the host of one */
 static void host_messages(void)
 {
@@ -325,13 +304,14 @@ static void host_messages(void)
     }
 }
 
-enum { OPT_INPUT, OPT_LOAD, OPT_DROPS, OPT_VERSION, NOPT };
-static const char *const OPT_NAME[NOPT] = {"INPUT", "LOAD", "INPUT DROPS", "VERSION"};
+enum { OPT_INPUT, OPT_REC, OPT_LOAD, OPT_DROPS, OPT_VERSION, NOPT };
+static const char *const OPT_NAME[NOPT] = {"INPUT", "REC", "LOAD", "INPUT DROPS", "VERSION"};
 static void opt_text(uint32_t o, char *b)
 {
     b[0] = 0;
     switch (o) {
     case OPT_INPUT: text_cat(b, plat_usb_host_state() == USBH_OFF ? "COMPUTER" : "INTERFACE"); break;
+    case OPT_REC: text_cat(b, set.c.rec ? "VOICE" : "ALL"); break;
     case OPT_LOAD:
         int_cat(b, (int32_t)ui.load);
         text_cat(b, "%");
@@ -343,6 +323,11 @@ static void opt_text(uint32_t o, char *b)
 }
 static void opt_turn(int32_t e)
 {
+    if (ui.opt_row == OPT_REC && (e > 0) == !set.c.rec) {    /* what the loop keeps: set.c.rec is the choice, ctl.rec the button */
+        kept.c.rec = set.c.rec = !set.c.rec;
+        if (plat_store_save(OBJ_SETTINGS, &kept, sizeof kept) != 0) app_say("REC", "NOT SAVED");
+        else if (ann_on()) app_say("REC", set.c.rec ? "VOICE" : "ALL");
+    }
     if (ui.opt_row == OPT_INPUT && (e > 0) == (plat_usb_host_state() == USBH_OFF)) {
         set.host = plat_usb_host_state() == USBH_OFF;
         kept.host = set.host;            /* (kept at once, and only this: the knobs wait for SAVE) */
@@ -444,11 +429,9 @@ static void input(void)
         case B_HOME: ui.home_at = now | 1u; ui.home_held = 0; break;
         case B_PLAY: ui.play_at = now | 1u; ui.play_held = 0; break;
         case B_ARP: ui.arp_at = now | 1u; ui.arp_held = 0; break;
-        case B_LFO:                      /* at once: a vowel is caught as it is sung */
-            ui.lfo_at = now | 1u;
-            ui.lfo_held = 0;
-            ctl.freeze = !ctl.freeze;
-            app_say("FREEZE", ONOFF_N[ctl.freeze]);
+        case B_LFO:
+            ctl.mute = !ctl.mute;
+            app_say("MIC", ctl.mute ? "MUTED" : "ON");
             break;
         case B_SEQ:
             ui.seq_at = now | 1u;
@@ -466,8 +449,8 @@ static void input(void)
         default: break;
         }
     }
-    if (ctl.rec != (int32_t)((btn >> B_REC) & 1u)) {
-        ctl.rec = (int32_t)((btn >> B_REC) & 1u);
+    if (!ctl.rec == (int32_t)((btn >> B_REC) & 1u)) {
+        ctl.rec = (btn >> B_REC) & 1u ? 1 + set.c.rec : 0;
         if (ctl.rec) ctl.play = 1;
     }
     if (ui.play_at) {                    /* PLAY: a tap stops or starts the loop, held it empties it */
@@ -514,14 +497,6 @@ static void input(void)
             app_say("ARP LATCH", ONOFF_N[ctl.latch]);
         }
     }
-    if (ui.lfo_at) {
-        if (!(btn & (1u << B_LFO))) ui.lfo_at = 0;
-        else if (!ui.lfo_held && (now | 1u) - ui.lfo_at >= HOLD_MS) {
-            ui.lfo_held = 1;
-            ctl.freeze = !ctl.freeze;    /* (as it was) */
-            surprise();
-        }
-    }
     if (ui.home_at) {                    /* HOME: held, the options; a tap, the pond (or out of the options) */
         if (!(btn & (1u << B_HOME))) {
             if (!ui.home_held) {
@@ -566,7 +541,7 @@ static void input(void)
     ui.keys = keys;
     ui.btn = btn;
     plat_glow(1);
-    plat_leds(1u << PAGE_BTN[ui.opt ? 0 : ui.page] | (ctl.rec ? 1u << B_REC : 0u) | (ctl.freeze ? 1u << B_LFO : 0u) | (ctl.arp ? 1u << B_ARP : 0u) |
+    plat_leds(1u << PAGE_BTN[ui.opt ? 0 : ui.page] | (ctl.rec ? 1u << B_REC : 0u) | (ctl.mute ? 1u << B_LFO : 0u) | (ctl.arp ? 1u << B_ARP : 0u) |
                   (st_now.seq >= SQ_REC || (st_now.seq == SQ_WAIT && (now >> 8 & 1u)) ? 1u << B_SEQ : 0u) | (edited ? 1u << B_SAVE : 0u) |
                   (st_now.layers && ctl.play && (st_now.loop_pos > 0.08f || st_now.layers == 0) ? 1u << B_PLAY : 0u),   /* (it blinks at the loop's start) */
               ((keys | arp_key()) & ~CHORD_KEYS) | chord_led());
@@ -586,6 +561,7 @@ static void text_at(int32_t x, int32_t y, const felucca_font_t *f, const char *s
 static const char *input_text(uint32_t now)                 /* only what needs saying */
 {
     int state = plat_usb_host_state();
+    if (ctl.mute) return "MIC MUTED";
     if (st_now.guarding) return "FEEDBACK: MIC DOWN";
     if (st_now.seq == SQ_WAIT) return "SING OR PLAY A NOTE";
     if (st_now.seq == SQ_REC) return "KEEPING YOUR NOTES";
@@ -622,6 +598,7 @@ static float moon_level(uint32_t now)
 {
     static uint32_t heard_at;
     float q;
+    if (ctl.mute) return -1;
     if (st_now.in_db > -75.0f) heard_at = now | 1u;          /* (a computer can be the microphone too: by its sound) */
     if (!web_mic_live() && !(ui.host_audio && ui.pk_rate) && (!heard_at || (now | 1u) - heard_at > 2500u)) return -1;
     if (st_now.guarding) return 1;
@@ -733,8 +710,8 @@ static void options_band(void)
         cv_rect(14, y + 20 - pby, 212, 1, RGB(40, 62, 66));
     }
     if (pby == 160) {
-        text_at(14, 184, &FONT_XS, "TURN ANY KNOB: COMPUTER / INTERFACE", RGB(150, 172, 170));
-        text_at(14, 200, &FONT_XS, "THE SOUND CARD NEEDS ITS OWN POWER", RGB(150, 172, 170));
+        text_at(14, 184, &FONT_XS, ui.opt_row == OPT_REC ? "TURN ANY KNOB: ALL / VOICE ONLY" : "TURN ANY KNOB: COMPUTER / INTERFACE", RGB(150, 172, 170));
+        text_at(14, 200, &FONT_XS, ui.opt_row == OPT_REC ? "VOICE: THE LOOP LEAVES THE NOTES OUT" : "THE SOUND CARD NEEDS ITS OWN POWER", RGB(150, 172, 170));
         text_at(14, 216, &FONT_XS, "HOME: BACK TO THE POND", RGB(150, 172, 170));
     }
 }
@@ -750,11 +727,29 @@ void app_ui_init(void)
     ui.hint_until = plat_ms() + 8000u;
     ui.hot = -1;
 }
-void app_input_only(void) { input(); }
+static uint32_t band;                    /* a picture is three bands, all from one moment */
+static void draw_band(uint32_t now)
+{
+    cv_begin(240, BAND, INK);
+    pond_band((int32_t)band * BAND, pond_lights(), 0);
+    if (ui.opt) {
+        options_band();
+        if (band == 0 && now < ui.msg_until) { cv_rect(0, 8, 240, 24, INK); overlay(now); }
+    } else if (open_al > 0) opening();
+    else overlay(now);
+    cv_blit(0, band * BAND);
+    band = (band + 1u) % 3u;
+}
+/* (called when no picture is due: one begun is finished at once, or there would be 20 a second at best) */
+void app_input_only(void)
+{
+    input();
+    if (band) { midi(); draw_band(plat_ms()); }
+}
 
 void app_frame(void)
 {
-    static uint32_t band, view_at;
+    static uint32_t view_at;
     float q;
     uint32_t now = plat_ms();
     input_back(now, plat_buttons());
@@ -775,26 +770,18 @@ void app_frame(void)
         ui.load = rend_pk * 100u / BLOCK_TICKS;
         rend_pk = 0;
     }
-    if (band == 0) {                     /* a picture is three bands, one a call, all from one moment */
+    if (band == 0) {
         au_status(&st_now);
         po.mic_to = moon_level(now);
         po.chord = (int32_t)(set.c.chord + 0.5f);
         po.keyed = pond_lights() != 0;
-        po.playing = po.keyed || ctl.freeze || (ctl.play && st_now.layers > 0);
+        po.playing = po.keyed || (ctl.play && st_now.layers > 0);
         opening_step(fm_minf((float)(now - view_at) * 0.001f, 0.15f));
         pond_step(fm_minf((float)(now - view_at) * 0.001f, 0.15f), &st_now);
         view_at = now;
         q = fm_clampf((st_now.in_db + 60.0f) * (1 / 57.0f), 0, 1);   /* -60 .. -3 dB, after GAIN */
         mt_lev = q > mt_lev ? q : near_to(mt_lev, q, .35f);
-        mt_top = q > mt_top ? q : mt_top - .012f;
+        mt_top = q > mt_top ? q : mt_top - .012f * po_fr;
     }
-    cv_begin(240, BAND, INK);
-    pond_band((int32_t)band * BAND, pond_lights(), 0);
-    if (ui.opt) {
-        options_band();
-        if (band == 0 && now < ui.msg_until) { cv_rect(0, 8, 240, 24, INK); overlay(now); }
-    } else if (open_al > 0) opening();
-    else overlay(now);
-    cv_blit(0, band * BAND);
-    band = (band + 1u) % 3u;
+    draw_band(now);
 }

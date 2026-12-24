@@ -24,6 +24,7 @@ static void cv_text(int32_t x, int32_t y, const font_t *f, const char *s, uint16
 #include "../app/pond.c"
 
 static au_status_t st;
+static double pic = .020;                /* the shortest picture, seconds; the longest 2.25 times that */
 static double beat, clk, w_speed, w_bend, w_back, w_miss; static int playing, nn, misses, passes;
 static struct { double at; int note; } N[64];
 static double LEN(void) { return (double[]){4, 8, 16, 32}[(int)set.c.bars]; }
@@ -35,7 +36,7 @@ static void show(void)
 static void run(double sec, int judge)
 {
     for (double t = 0; t < sec;) {
-        const double dt = .020 + .025 * (rand() % 100) * .01, b0 = beat; pt_t was[2]; int n0 = po.nf;
+        const double dt = pic + 1.25 * pic * (rand() % 100) * .01, b0 = beat; pt_t was[2]; int n0 = po.nf;
         for (int k = 0; k < 2; k++) was[k] = po.f[k].p[0];
         t += dt; clk += dt;
         if (playing >= SQ_REC) { beat += dt * set.c.tempo / 60; if (beat >= LEN()) { beat -= LEN(); playing = SQ_PLAY; } }
@@ -63,9 +64,10 @@ static void verdict(const char *what, double vmax)
     bad |= !ok; w_speed = w_bend = w_back = w_miss = 0; misses = passes = 0;
 }
 static void add(int note) { N[nn].at = beat; N[nn++].note = note; show(); }
-int main(void)
+int main(int argc, char **argv)
 {
     static const char *const K[] = {"pixie", "stone", "siren", "ghost", "twins", "queen moth", "loon", "aurora"};
+    if (argc > 1) pic = atof(argv[1]);
     po.playing = 1;                      /* (sound all the while; in silence: the last checks) */
     set.c.tempo = 100; set.c.bars = 1; set.c.time = .5f; set.c.glow = .3f;
     for (int i = 0; i < NRING; i++) po.ring[i].t = -1;
@@ -83,7 +85,7 @@ int main(void)
     set.c.kind = V_TWINS; pond_kind(V_TWINS); run(2, 0);
     set.c.bars = 1; for (int i = 0; i < 12; i++) { set.c.tempo = (float)(40 + 17 * i); set.c.bars = (float)(i % 4); if (beat >= LEN()) beat = 0; run(1.5, 0); } verdict("twins, BARS and TEMPO turned", 260);
     set.c.tempo = 100; set.c.bars = 1; beat = 0; for (int i = 0; i < 12; i++) { playing = playing ? SQ_OFF : SQ_PLAY; beat = 0; run(.8, 0); } verdict("twins, SEQ on and off", 260);
-    ctl.freeze = 1; playing = SQ_OFF; run(4, 0); ctl.freeze = 0; run(3, 0); verdict("twins, frozen", 260);
+    playing = SQ_OFF; run(7, 0);
     for (int i = 0; i < 40; i++) { st.presence = (float)(i % 3) * .5f; run(.4, 0); } verdict("twins, singing", 260);
     playing = SQ_PLAY; beat = 0; for (int i = 0; i < 24; i++) { pond_kind(i % V_N); set.c.kind = (float)(i % V_N); run(1.1, 0); } verdict("koi changed while it plays", 260);
     playing = SQ_OFF; nn = 0; st.presence = 0;
@@ -94,12 +96,14 @@ int main(void)
         printf("%s %-10s round in 3 s: a key held %.2f, keys played %.2f, sung to %.2f rad\n", keys > slow * 1.35f && keys > .7f * sung ? "ok  " : "FAIL", K[k], slow, keys, sung); bad |= !(keys > slow * 1.35f && keys > .7f * sung);
     }
     verdict("keys played", 260);
-    {                                    /* the loon's call is calm to see; your own keys ring as ever */
+    {                                    /* the loon's call is calm to see; keys and the other koi make no rings */
         int calm, keyed, other; uint32_t r0; set.c.kind = V_LOON; pond_kind(V_LOON); run(1, 0);
         r0 = po.ring_at; st.sung = 72; for (int i = 0; i < 20; i++) { st.drop_n++; run(.2, 0); } calm = (int)(po.ring_at - r0);
         r0 = po.ring_at; po.keyed = 1; for (int i = 0; i < 10; i++) { st.drop_n++; run(.2, 0); } keyed = (int)(po.ring_at - r0); po.keyed = 0; st.sung = 0;
         set.c.kind = V_SIREN; pond_kind(V_SIREN); r0 = po.ring_at; for (int i = 0; i < 10; i++) { st.drop_n++; run(.2, 0); } other = (int)(po.ring_at - r0);
-        printf("%s loon calls 20 notes in 4 s: %d rings; 10 keys: %d; another koi's 10: %d\n", calm >= 2 && calm <= 4 && keyed == 10 && other == 10 ? "ok  " : "FAIL", calm, keyed, other); bad |= !(calm >= 2 && calm <= 4 && keyed == 10 && other == 10);
+        int ans; r0 = po.ring_at; st.drop_ans = 255; for (int i = 0; i < 10; i++) { st.drop_n++; run(.2, 0); } ans = (int)(po.ring_at - r0); st.drop_ans = 0;
+        printf("%s the pond answers 10 notes: %d raindrops\n", ans == 10 ? "ok  " : "FAIL", ans); bad |= ans != 10;
+        printf("%s loon calls 20 notes in 4 s: %d rings; 10 keys: %d; another koi's 10: %d\n", calm >= 2 && calm <= 4 && keyed == 0 && other == 0 ? "ok  " : "FAIL", calm, keyed, other); bad |= !(calm >= 2 && calm <= 4 && keyed == 0 && other == 0);
     }
     for (int k = 0; k < V_N; k++) {
         set.c.kind = (float)k; pond_kind(k); po.playing = 1; run(3, 0); po.playing = 0; run(9, 0);

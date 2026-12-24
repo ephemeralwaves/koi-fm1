@@ -30,60 +30,79 @@ static inline float ring_at(uint32_t w, float age)
     return (x0 + (x1 - x0) * f) * (1.0f / 16384.0f);
 }
 
+static inline int32_t ups(float x) { const int32_t i = (int32_t)x; return i < 1 ? 1 : (float)i < x ? i + 1 : i; }   /* rounded up; 1 at least */
 /* n samples of one voice, added to l and r: pin the period in the ring, pout the one to sing, fr the formants' ratio,
  * late: how long ago (samples) the voice it sings from was */
-static void ps_run(ps_t *v, float *l, float *r, int32_t n, float pin, float pout, float fr, float tl, float tr, float late, int32_t frozen)
+static void ps_run(ps_t *v, float *l, float *r, int32_t n, float pin, float pout, float fr, float tl, float tr, float late)
 {
-    const float inc = frozen ? 0.0f : 1.0f, amin = (fr > 1.0f ? 2.0f * pin * (1.0f - 1.0f / fr) : 0.0f) + 4.0f + (float)n * (1.0f - inc) + late;
+    const float amin = (fr > 1.0f ? 2.0f * pin * (1.0f - 1.0f / fr) : 0.0f) + 4.0f + late;
     const float dl = (tl - v->gl) / (float)n, dr = (tr - v->gr_) / (float)n;
     const float norm = fm_clampf(fm_sqrtf(pout * fr / pin), 0.45f, 1.5f);
-    float gl = v->gl, gr = v->gr_;
-    int32_t i, k;
+    static float sum[AU_MAX_BLOCK];
+    float gl = v->gl, gr = v->gr_, wait = v->wait, age = v->age;
+    int32_t i, k, t, at = -1;
     if (gl < 1e-4f && gr < 1e-4f && tl < 1e-4f && tr < 1e-4f) {
         for (k = 0; k < PS_GR; k++) v->gr[k].on = 0;
         v->gl = v->gr_ = 0;
-        v->age += inc * (float)n;
+        v->age += (float)n;
         if (v->age > 8000.0f) v->age = 0;
         return;
     }
-    for (i = 0; i < n; i++) {
-        float s = 0;
-        v->age += inc;
-        v->wait -= 1.0f;
-        if (v->wait <= 0.0f) {
-            float m = (v->age - amin) / pin, a;
+    for (i = 0; i < n; i++) sum[i] = 0;
+    /* grain by grain from one start (at t) to the next, all in registers: the FM-1's memory is slow */
+    for (i = 0, t = ups(wait) - 1; ; t += ups(wait)) {
+        const int32_t e = t < n ? t : n;
+        for (k = 0; k < PS_GR; k++) {
+            gr_t *g = &v->gr[k];
+            float a = g->age, ph = g->ph;
+            const float da = g->dage, dph = g->dph, q = g->g;
+            uint32_t w = vw + (uint32_t)i;
+            int32_t m;
+            if (!g->on) continue;
+            for (m = i; m < e; m++) {
+                sum[m] += ring_at(w, a + 1.0f) * hann[(int32_t)ph] * q;
+                w++;
+                a += da;
+                ph += dph;
+                if (ph >= HANN_N || a < -0.5f) { g->on = 0; break; }
+            }
+            g->age = a;
+            g->ph = ph;
+        }
+        i = e;
+        if (t >= n) break;
+        wait -= (float)(t - at);
+        age += (float)(t - at);
+        at = t;
+        {
+            float m = (age - amin) / pin, a;
             int32_t q = (int32_t)m;
-            v->wait += pout;
-            if (v->wait < 1.0f) v->wait = pout;
+            wait += pout;
+            if (wait < 1.0f) wait = pout;
             if (m < 0) q--;
-            a = v->age - (float)q * pin;     /* a whole number of periods on: the grains stay in step */
+            a = age - (float)q * pin;    /* a whole number of periods on: the grains stay in step */
             if (a > AU_RING - 8000.0f || a < 0) a = amin;
-            v->age = a;
-            if (frozen) a += pin * (float)(int32_t)(rnd01(&vseed) * 7.99f);   /* (a frozen vowel still breathes) */
+            age = a;
             for (k = 0; k < PS_GR; k++)
                 if (!v->gr[k].on) {
                     gr_t *g = &v->gr[k];
                     g->on = 1;
                     g->age = a;
-                    g->dage = inc - fr;
+                    g->dage = 1.0f - fr;
                     g->ph = 0;
                     g->dph = fr * HANN_N / (2.0f * pin);
                     g->g = norm;
                     break;
                 }
         }
-        for (k = 0; k < PS_GR; k++) {
-            gr_t *g = &v->gr[k];
-            if (!g->on) continue;
-            s += ring_at(vw + (frozen ? 0u : (uint32_t)i), g->age + 1.0f) * hann[(int32_t)g->ph] * g->g;
-            g->age += g->dage;
-            g->ph += g->dph;
-            if (g->ph >= HANN_N || g->age < -0.5f) g->on = 0;
-        }
+    }
+    v->wait = wait - (float)(n - 1 - at);
+    v->age = age + (float)(n - 1 - at);
+    for (i = 0; i < n; i++) {
         gl += dl;
         gr += dr;
-        l[i] += s * gl;
-        r[i] += s * gr;
+        l[i] += sum[i] * gl;
+        r[i] += sum[i] * gr;
     }
     v->gl = tl;
     v->gr_ = tr;

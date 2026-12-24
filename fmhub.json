@@ -1,0 +1,13 @@
+{
+  "what": "Sing into a koi pond and it sings back. Eight koi change your voice, from twin echoes to a cello or a whistling loon, and the pond answers with chords. Keys, arpeggiator, a sound looper and a note looper join in. Needs a microphone on a USB sound card with its own power.",
+  "author": "ephemeralwaves",
+  "kinds": [
+    "synth"
+  ],
+  "devices": [
+    "m-vave-fm-1"
+  ],
+  "image": "docs/screen.png",
+  "color": "#5FE0C0",
+  "sounds": "none"
+}

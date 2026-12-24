@@ -131,7 +131,8 @@ ONCE void listen_gate(const au_ctl_t *c, float peak, float thr_db, int32_t guard
 {
     float em_db, over, t;
     em_db = lin2db(em);
-    floor_db = fm_clampf(floor_db + (em_db - floor_db) * pole(em_db > floor_db ? 45.0f : 1.5f, bsr), -84, -24);
+    if (!c->mute)                        /* (muted, it keeps the room it knew) */
+        floor_db = fm_clampf(floor_db + (em_db - floor_db) * pole(em_db > floor_db ? 45.0f : 1.5f, bsr), -84, -24);
     over = em_db - floor_db - thr_db;
     if (gate_on ? over < -5.0f : over > 0.0f) gate_on = !gate_on;
     if (!gate_on) E.voiced = 0;

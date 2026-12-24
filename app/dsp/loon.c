@@ -70,10 +70,10 @@ ONCE void loon_sing(float *l, float *r, int32_t n, float dt, float g)
 }
 
 /* one block; 1: the call begins (the chord comes with it) */
-ONCE int32_t loon_run(const au_ctl_t *c, float *l, float *r, int32_t n, float level, int32_t frozen)
+ONCE int32_t loon_run(const au_ctl_t *c, float *l, float *r, int32_t n, float level)
 {
     const float fn = (float)n;
-    int32_t hear = E.voiced && !frozen, i, begun = 0;
+    int32_t hear = E.voiced, i, begun = 0;
     float want = 0, g, dt, to = lo.now;
     if (c->kind != V_LOON) { lo.state = LO_IDLE; if (lo.g < 1e-4f) return 0; hear = 0; }
     /* they take turns: over a loudspeaker it hears itself, and that is not you. It knows how loud it plays, and learns as a
@@ -128,9 +128,9 @@ ONCE int32_t loon_run(const au_ctl_t *c, float *l, float *r, int32_t n, float le
             if (lo.sung > 0.12f * AU_SR && lo.best > (lo.from_own < 1.2f * AU_SR ? LO_SURE : 10.0f) + lo.doubt) far_think();
             else lo.state = LO_IDLE;     /* (a cough; or itself) */
         }
-    } else if (lo.state == LO_WAIT && !frozen) {
+    } else if (lo.state == LO_WAIT) {
         if ((lo.wait -= fn) <= 0) { lo.state = LO_CALL; lo.pos = (float)lo.from; lo.told = 0; }
-    } else if (lo.state == LO_CALL && !frozen) {
+    } else if (lo.state == LO_CALL) {
         i = (int32_t)lo.pos;
         if (i >= lo.to) {
             lo.state = LO_IDLE;

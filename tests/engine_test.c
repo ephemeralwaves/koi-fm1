@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The engine alone. voice: the pitch each koi sings; play: keys, freeze, loop; limits: extremes, the guard, a long run;
+/* The engine alone. voice: the pitch each koi sings; play: keys, mute, loop; limits: extremes, the guard, a long run;
  * demo DIR: a WAV of a synthetic singer through each koi. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -92,8 +92,7 @@ int main(int argc, char **argv) {
     } else if (!strcmp(part, "play")) {
         c = base(V_TWINS); key(&c, 72, 1); go(&c, 57, 0, .5, 0); check("a key alone: a droplet", pk > .05, pk); key(&c, 72, 0);
         c.drops = 0; c.voice = 0; key(&c, 64, 1); key(&c, 69, 1); go(&c, 57, .2, 2, .1); check("the choir sings 64 with a hum of 57", tone(64) > .08, tone(64)); check("and 69", tone(69) > .08, tone(69));
-        c.freeze = 1; go(&c, 57, 0, 3, 0); check("freeze: still singing 3 s after the hum", rms() > .02, rms());
-        key(&c, 64, 0); key(&c, 69, 0); c.freeze = 0; go(&c, 57, 0, 4, 0); go(&c, 57, 0, 1, 0); check("let go: silent", pk < .003, pk);
+        key(&c, 64, 0); key(&c, 69, 0); go(&c, 57, 0, 4, 0); go(&c, 57, 0, 1, 0); check("let go: silent", pk < .003, pk);
         c.rec = 1; go(&c, 60, .2, 2, 0); c.rec = 0; go(&c, 60, 0, 1.9, 0); check("a loop plays the take", tone(60) > .3 && rms() > .02, rms()); au_status(&st); check("its length", fabs(st.loop_len - 2) < .05, st.loop_len);
         c.rec = 1; go(&c, 67, .2, 2, 0); c.rec = 0; go(&c, 60, 0, 1.8, 0); check("a layer over it: 60", tone(60) > .1, tone(60)); check("and 67", tone(67) > .1, tone(67)); au_status(&st); check("layers", st.layers == 2, st.layers);
         c.play = 0; go(&c, 60, 0, 1, 0); go(&c, 60, 0, 1, 0); check("stopped", pk < .003, pk); c.play = 1; c.clear_seq++; go(&c, 60, 0, 1, 0); check("cleared", pk < .003, pk);
@@ -141,6 +140,12 @@ int main(int argc, char **argv) {
           c.latch = 1; key(&c, 60, 1); key(&c, 60, 0); go(&c, 57, 0, .5, 0); au_status(&st); uint32_t d0 = st.drop_n; go(&c, 57, 0, 1.01, 0); au_status(&st); check("latched: it goes on", st.drop_n - d0 >= 3, st.drop_n - d0);
           key(&c, 72, 1); go(&c, 57, 0, 1.2, 0); au_status(&st); int ok = 1; for (int j = 1; j < 5; j++) ok &= ((int)st.drop_note[(st.drop_n - j) & 7] - 72) % 12 == 0 && st.drop_note[(st.drop_n - j) & 7] >= 72; check("a new chord takes its place", ok, st.arp_note);
           c.latch = 0; key(&c, 72, 0); go(&c, 57, 0, .5, 0); au_status(&st); check("latch off: it stops", st.arp_note == 0, st.arp_note); }
+        for (int k = 0; k < V_N; k++) {  /* MUTE: whatever is sung, nothing; then it hears again, and the room it knew is still under its gate */
+            au_ctl_t q = base(k); q.ev_w = c.ev_w; q.rain = q.ripples = q.depth = 0; q.answer = 0; q.mute = 0; go(&q, 57, .2, 1, .1); q.mute = 1; go(&q, 57, .2, 5, .1); go(&q, 57, .2, 2, .1); au_status(&st);
+            snprintf(w, sizeof w, "%s, muted: silent", N[k]); check(w, pk < .003 && st.heard == 0 && st.presence < .03, pk);
+            q.mute = 0; go(&q, 57, 0, .5, 0); au_status(&st); snprintf(w, sizeof w, "%s, let hear again in a quiet room: no note", N[k]); check(w, st.heard == 0 && st.presence < .1, st.presence);
+            go(&q, 57, .2, .6, .1); au_status(&st); snprintf(w, sizeof w, "%s, and hears you", N[k]); check(w, fabs(st.heard - 57) < .5, st.heard); }
+        { au_ctl_t q = base(V_TWINS); q.ev_w = c.ev_w; q.mute = 1; key(&q, 72, 1); go(&q, 57, .2, .5, .1); check("muted, the keys still play", pk > .05, pk); key(&q, 72, 0); go(&q, 57, 0, 4, 0); c.ev_w = q.ev_w; }
     } else if (!strcmp(part, "chord")) {
         /* a sung note's chord: so many notes, in order, once; held on, once more after a rest */
         { static const struct { int ch, n, fall, count; const char *w; int d[8]; } R[] = {{AC_MAJ, 57, AM_UP, 4, "A major up", {0, 4, 7, 12}}, {AC_MIN, 57, AM_UP, 4, "A minor up", {0, 3, 7, 12}}, {AC_PENT, 57, AM_UP, 5, "A pentatonic up", {0, 2, 4, 7, 9}},
@@ -162,7 +167,9 @@ int main(int argc, char **argv) {
             if (ch) ok &= got[1] < got[2] && got[2] < got[3] && got[3] < got[4];
             snprintf(w, sizeof w, "%s, chord %s: ANSWER 0 to 1", N[k], ch ? "on" : "off"); check(w, ok, got[4]); printf("       notes:"); for (int a = 0; a < 5; a++) printf(" %d", got[a]); puts(""); }
         c = base(V_TWINS); c.ev_w = ev_r; c.chord = AC_MAJ; c.answer = 0; go(&c, 57, .2, 1, 0); go(&c, 57, 0, 1, 0); au_status(&st); h0_ = st.drop_n; c.answer = 1; go(&c, 57, 0, 2, 0); au_status(&st); check("turned up in silence: no late answer", st.drop_n == h0_, st.drop_n - h0_);
+        check("the answers are marked, for their raindrops", st.drop_ans >> ((st.drop_n - 1) & 7) & 1, st.drop_ans);
         c.answer = 0; key(&c, 64, 1); go(&c, 57, 0, .1, 0); key(&c, 64, 0); au_status(&st); check("at 0 the keys still play", st.drop_n - h0_ == 1, st.drop_n - h0_);
+        check("     a key's note is not", !(st.drop_ans >> ((st.drop_n - 1) & 7) & 1), st.drop_ans);
         /* short of time (au_lite): five notes at most, no click, and all of them again after */
         { c = base(V_TWINS); c.ev_w = ev_r; c.depth = c.ripples = 0; c.instr = IN_MIST; go(&c, 57, 0, 9, 0); for (int j = 0; j < 8; j++) key(&c, 60 + 2 * j, 1); go(&c, 57, 0, 2, 0); int n8 = 0, n5 = 0; double j0 = 0, j1 = 0;
           for (int j = 0; j < DR_N; j++) n8 += dr[j].env[0] > .0003f; for (int i = 1; i < ncap; i++) j0 = fmax(j0, fabs(cap[i] - cap[i - 1])); au_lite(1); go(&c, 57, 0, 2, 0); for (int j = 0; j < DR_N; j++) n5 += dr[j].env[0] > .0003f; for (int i = 1; i < ncap; i++) j1 = fmax(j1, fabs(cap[i] - cap[i - 1]));
@@ -226,6 +233,12 @@ int main(int argc, char **argv) {
           if (k) { check("MEMORY 100: as loud 18 rounds on (dB)", fabs(db) < .3, db); check("     its layer whole", st.layer[0] > .99, st.layer[0]); }
           else { check("MEMORY 60: 18 rounds fade it as reckoned (dB)", fabs(db - 16 * 20 * log10(1 - .4 * pow(.4, 1.5))) < 1, db)   /* (written back every other round, heard the round after: 16 of them) */; check("     its lily pad too", st.layer[0] < .25 && st.layer[0] > .08, st.layer[0]); check("     still the same note", tone(60) > .3, tone(60)); go(&c, 57, 0, 20, 0); go(&c, 57, 0, 1, 0); au_status(&st); check("     in the end it is gone", !st.layers && st.loop_len == 0 && rms() < .003, rms());
             c.rec = 1; go(&c, 64, .2, 1.5, 0); c.rec = 0; go(&c, 57, 0, .5, 0); au_status(&st); check("     and a new loop begins", st.layers == 1 && fabs(st.loop_len - 1.5) < .05, st.loop_len); } }
+        /* REC: ALL keeps the notes, VOICE only the voice (each: 2 s of a hum of 57, in the last two with the key 78 over it, no overtone of 57; then the loop alone) */
+        { double note[4], all[4], live[4], len[4]; for (int k = 0; k < 4; k++) { c = base(V_TWINS); c.ev_w = ev_r; c.seq_clear = 9; c.instr = IN_FLUTE; c.choir = 0; c.answer = 0; c.clear_seq = 40 + k; go(&c, 57, .1, 2, 0); go(&c, 57, 0, 4, 0);
+            c.rec = 1 + (k & 1); if (k > 1) key(&c, 78, 1); go(&c, 57, .1, 2, 0); live[k] = tone(78); if (k > 1) key(&c, 78, 0); c.rec = 0; go(&c, 57, 0, 4, 0); go(&c, 57, 0, 1.6, 0); note[k] = tone(78) * rms(); all[k] = rms(); au_status(&st); len[k] = st.loop_len; }
+          check("REC ALL: the loop has the key's note", note[2] > .005, note[2]); check("REC VOICE: it has not", note[3] < .001 * note[2], note[3]);
+          check("     but it was heard while recording", live[3] > .8 * live[2] && live[2] > .1, live[3]); check("     the voice is as loud as with ALL", all[1] > .9 * all[0] && all[1] < 1.1 * all[0] && all[3] > .9 * all[1] && all[3] < 1.1 * all[1], all[3] / all[0]); check("     its length", fabs(len[3] - 2) < .05, len[3]);
+          for (int k = 0; k < V_N; k++) { if (k == V_LOON) continue; c = base(k); c.ev_w = ev_r; c.seq_clear = 9; c.answer = 0; c.clear_seq = 50 + k; go(&c, 57, 0, 1, 0); c.rec = 2; go(&c, 57, .1, 1.5, 0); c.rec = 0; go(&c, 57, 0, 5, 0); snprintf(w, sizeof w, "REC VOICE keeps %s", N[k]); check(w, rms() > .005, rms()); } }
     } else if (!strcmp(part, "limits")) {
         for (int k = 0; k < V_N; k++) { c = base(k); c.ev_w = ev_r; c.answer = c.depth = c.ripples = c.glow = c.rain = c.drops = c.choir = c.loop = c.time = c.size = c.flutter = 1; c.gain_db = 40; c.out_db = 6; c.body = k & 1 ? 1 : -1; c.shift = k & 2 ? 12 : -12; c.rec = k & 1;
             for (int j = 0; j < 7; j++) key(&c, 50 + 5 * j, 1); go(&c, 45 + 6 * k, .9, 8, .3); snprintf(w, sizeof w, "%s, all at maximum: the peak", N[k]); check(w, pk <= 1 && pk > .05, pk); for (int j = 0; j < 7; j++) key(&c, 50 + 5 * j, 0); go(&c, 50, 0, .2, 0); }

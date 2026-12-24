@@ -8,6 +8,7 @@
 #define TO_LINE (32767.0f / LINE_FS)
 #define FROM_LINE (LINE_FS / 32767.0f)
 typedef struct { float mix, decay, damp, shimmer, size, mod, width; } space_t;
+#define SP_CH 16
 #define SP_AIR 1.35f                     /* the half rate's reading dulls each round a little: the damping opens as much */
 static int16_t *lines, *shim_buf;
 static float fdl[AU_LINES], flfo[AU_LINES], fpos[AU_LINES], sh_ph, sh_hp, sh_lp, sh_fb, pre_l, pre_r;
@@ -25,6 +26,7 @@ static void space_run(float *l, float *r, int32_t n, const space_t *s)
     const float wet = sin1(0.25f * s->mix) * 0.42f, dry = sin1(0.25f * (1.0f - s->mix));
     const float shim = s->shimmer * 0.42f, wd = s->width * 1.4f, wa_ = 0.5f + 0.5f * wd, wb_ = 0.5f - 0.5f * wd;
     const float a_hp = pole_hz(240), sh_hpa = pole_hz(600), sh_lpa = pole_hz(12000), W = 1024.0f;
+    static float got[SP_CH][AU_LINES];
     float g[AU_LINES], dpos[AU_LINES], zl[AU_LINES], zp[AU_LINES];
     float ph_ = sh_ph, shp = sh_hp, slp = sh_lp, sfb = sh_fb, pl = pre_l, pr = pre_r, wl = sp_l, wr = sp_r;
     int32_t i, k, h, w_ = fw, sw = sh_w;
@@ -40,26 +42,34 @@ static void space_run(float *l, float *r, int32_t n, const space_t *s)
     }
     space_on = 1;
     for (i = 0; i + 1 < n; i += 2) {
+        const int32_t j = (i >> 1) & (SP_CH - 1);
+        if (!j) for (k = 0; k < AU_LINES; k++) {             /* so many samples of each line at once, in registers (none is so short) */
+            const int16_t *ln = lines + k * AU_LINE_LEN;
+            float z = zl[k], q = zp[k], w = (float)w_;
+            const float dq = dpos[k];
+            int32_t m;
+            for (m = 0; m < SP_CH; m++) {
+                float p = w - q, f;
+                int32_t i0, i1;
+                if (p < 0) p += AU_LINE_LEN;
+                i0 = (int32_t)p;
+                f = p - (float)i0;
+                if (i0 >= AU_LINE_LEN) i0 = 0;
+                i1 = i0 + 1 >= AU_LINE_LEN ? 0 : i0 + 1;
+                z += (((float)ln[i0] + (float)(ln[i1] - ln[i0]) * f) * FROM_LINE - z) * dc;
+                got[m][k] = z;
+                q += dq;
+                if ((w += 1.0f) >= AU_LINE_LEN) w = 0;
+            }
+            zl[k] = z;
+            zp[k] = q;
+        }
         const float l0 = l[i], l1 = l[i + 1], r0 = r[i], r1 = r[i + 1], il = 0.5f * (l0 + l1), ir = 0.5f * (r0 + r1);
-        float sl, sr, y[AU_LINES], outl, outr, a, b;
+        float sl, sr, *const y = got[j], outl, outr, a, b;
         pl += (il - pl) * a_hp;
         pr += (ir - pr) * a_hp;
         sl = (il - pl * 0.7f + sfb * shim) * 0.35f;
         sr = (ir - pr * 0.7f + sfb * shim) * 0.35f;
-        for (k = 0; k < AU_LINES; k++) {
-            const int16_t *ln = lines + k * AU_LINE_LEN;
-            float p = (float)w_ - zp[k], f, v;
-            int32_t i0, i1;
-            if (p < 0) p += AU_LINE_LEN;
-            i0 = (int32_t)p;
-            f = p - (float)i0;
-            if (i0 >= AU_LINE_LEN) i0 = 0;
-            i1 = i0 + 1 >= AU_LINE_LEN ? 0 : i0 + 1;
-            v = ((float)ln[i0] + (float)(ln[i1] - ln[i0]) * f) * FROM_LINE;
-            zl[k] += (v - zl[k]) * dc;
-            y[k] = zl[k];
-            zp[k] += dpos[k];
-        }
         outl = y[0] + y[2] + y[4] + y[6] - (y[1] + y[5]) * 0.3f;
         outr = y[1] + y[3] + y[5] + y[7] - (y[0] + y[4]) * 0.3f;
         for (h = 1; h < AU_LINES; h <<= 1)

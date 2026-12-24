@@ -56,7 +56,7 @@ tap FX
 turn K3 25
 tap FX
 wait 2600
-shot 08_stone_rain.png
+shot 08_stone_shimmer.png
 turn PRESET 1
 wait 2600
 shot 09_siren.png
@@ -80,14 +80,9 @@ turn K1 -1
 wait 300
 tap HOME
 wait 300
-press LFO
-wait 800
-release LFO
-wait 1500
-shot 14_surprise.png
 tap LFO
-wait 900
-shot 14b_frozen.png
+wait 2500
+shot 14_muted.png
 tap LFO
 tap ARP
 key 7 down

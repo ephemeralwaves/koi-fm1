@@ -37,7 +37,7 @@ typedef struct {
     float bars, drift, keep;             /* the note looper: 1 2 4 8 bars (0 .. 3), how freely it varies; the voice loop's memory, 1 for ever */
     float fall, answer;                  /* the chord after a sung note: AM_UP, AM_DOWN or AM_UPDOWN; how much the pond plays along: 0 not at all .. 1 */
     int32_t kind;                        /* V_* */
-    int32_t freeze, rec, play, arp, latch, seq;
+    int32_t mute, rec, play, arp, latch, seq;       /* rec: 1 all that sounds, 2 the voice alone, without the notes */
     uint32_t seq_clear;                  /* +1: its notes are forgotten */
     uint32_t clear_seq;                  /* +1: the loop is emptied */
     uint32_t ev_w;                       /* notes: ev[ev_w % AU_EV] = note | on << 8, then ev_w + 1 */
@@ -57,6 +57,7 @@ typedef struct {
     uint32_t seq_note[AU_NOTES];         /* where 0 .. 255 | note << 8 | sounding now << 16 | left out this time << 17 */
     uint32_t drop_n;                     /* droplets and plucks so far, and the last ones' notes */
     float drop_note[8];
+    uint32_t drop_ans;                   /* a bit for each of those: the pond's own (an answer), not a key's nor the looper's */
 } au_status_t;
 
 typedef struct { int16_t *lines, *shim, *ring, *echo, *str; uint8_t *loop; } au_mem_t;

@@ -2,9 +2,10 @@
 /* What the voice and the keys touch: plucked strings, water droplets, the ripples (echo) and the lily pads (loop). */
 
 static uint32_t wseed = 0x3C6EF35Fu;
-ONCE void tell_drop(float note)        /* the screen draws a ring for it */
+ONCE void tell_drop(float note)        /* for the screen */
 {
     ST.drop_note[ST.drop_n & 7u] = note;
+    ST.drop_ans &= ~(1u << (ST.drop_n & 7u));
     ST.drop_n++;
 }
 
@@ -291,7 +292,7 @@ ONCE void lp_round(float g)            /* the layers' strength, for the lily pad
     ST.layers = j;
     if (!j) lp_len = 0;                  /* the pond is still: the next REC begins a new loop */
 }
-static uint8_t mu_enc(float x, int32_t dither)   /* mu-law, 8 bits; dither: many small fades in a row stay true */
+ONCE uint8_t mu_enc(float x, int32_t dither)   /* mu-law, 8 bits; dither: many small fades in a row stay true */
 {
     int32_t v = (int32_t)(fm_clampf(x * 0.5f, -0.99f, 0.99f) * 32124.0f), s = 0, e = 7, m;
     if (v < 0) { v = -v; s = 0x80; }
@@ -325,13 +326,22 @@ ONCE void lp_keys(const au_ctl_t *c, int32_t rec)      /* REC pressed or let go,
     }
     lp_was = rec;
 }
+static float lp_v[AU_MAX_BLOCK];         /* the voice alone, for REC: VOICE */
+ONCE void loop_voice(const float *l, const float *r, const float *mic, float dry, int32_t n)
+{
+    int32_t i;
+    for (i = 0; i < n; i++) lp_v[i] = 0.5f * (l[i] + r[i]) + mic[i] * dry;
+}
 static void loop_run(const au_ctl_t *c, float *l, float *r, int32_t n)
 {
     const float g1 = lp_fade(c), g2 = g1 * g1, over = fm_minf(g1, 0.97f);
+    static int32_t alone;
     int32_t i, rec = c->rec != 0;
+    if (!rec && alone) for (i = 0; i < n; i++) lp_v[i] = 0;    /* (let go: its last few ms fade without the notes too) */
+    else alone = c->rec == 2;
     lp_keys(c, rec);
     for (i = 0; i < n; i++) {
-        float x = 0.5f * (l[i] + r[i]);
+        float x = alone ? lp_v[i] : 0.5f * (l[i] + r[i]);
         if (!(lp_half ^= 1)) {
             lp_rec += ((rec ? 1.0f : 0.0f) - lp_rec) * 0.01f;
             lp_play += ((lp_len && c->play ? 1.0f : 0.0f) - lp_play) * 0.004f;
