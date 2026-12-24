@@ -12,6 +12,8 @@ Sing to an animal, and now and then it answers. KOI is made for that moment.
 The pond does the same. While it is quiet the water is empty. Make a sound and the koi come out to
 listen; fall silent and they swim away.
 
+**[Play it in your browser](https://ephemeralwaves.github.io/koi-fm1/)**, with your own microphone, or [download it](https://github.com/ephemeralwaves/koi-fm1/releases/latest) for the FM-1.
+
 ## What it is
 
 A pond that sings with you: a live voice instrument for the M-VAVE FM-1. A microphone on a USB sound card is its ear, and
@@ -310,6 +312,8 @@ HOME while it starts does the same.
 
 KOI's package identity is `FM-1_564` and the version: 564 is K-O-I on a phone's keys. A fork should pick its own (`id_prefix` in
 `app/fm1.toml`).
+
+`python tools/make_demo.py` puts the demo site together in `build/site` from the browser version; the `gh-pages` branch serves it.
 
 `tools/fetch_platform.sh` fetches fm1-base and felucca-bsp at fixed commits and applies the patches in `patches/`; the first build
 runs it for you. fm1-base's own README says where to get the toolchain and the SDK.

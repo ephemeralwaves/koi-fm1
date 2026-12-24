@@ -1,0 +1,89 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KOI: sing, and the pond answers</title>
+<meta name="description" content="KOI turns the M-VAVE FM-1 into a koi pond that sings with you. Play it in your browser with your own microphone.">
+<meta property="og:title" content="KOI: sing, and the pond answers">
+<meta property="og:description" content="A koi pond you sing into. Play it in your browser.">
+<meta property="og:image" content="https://ephemeralwaves.github.io/koi-fm1/poster.jpg">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f2831'/%3E%3Ccircle cx='16' cy='16' r='9' fill='%23f4ecdd'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+:root { --water: #0f2831; --deep: #0a1c23; --line: #24444c; --cream: #f4ecdd; --soft: #a9c0be; --gold: #f3d98b; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: linear-gradient(var(--water), var(--deep) 60rem) var(--deep); color: var(--cream); font: 400 1.0625rem/1.6 Barlow, system-ui, sans-serif; }
+main, footer { max-width: 66rem; margin: 0 auto; padding: 0 1.25rem; }
+a { color: var(--gold); text-underline-offset: .2em; }
+a:focus-visible, video:focus-visible { outline: 3px solid var(--gold); outline-offset: 4px; }
+h1, h2 { font-family: "Barlow Semi Condensed", Barlow, sans-serif; line-height: 1.1; margin: 0; }
+h1 { font-size: clamp(4rem, 13vw, 7.5rem); font-weight: 700; letter-spacing: .02em; }
+h2 { font-size: 1.6rem; font-weight: 600; margin-bottom: .8rem; }
+.top { display: grid; grid-template-columns: 5fr 6fr; gap: 3rem; align-items: center; padding: 4rem 0 3.5rem; }
+.saying { font: 400 1.6rem/1.3 "Kaiti SC", KaiTi, STKaiti, "Noto Serif CJK SC", serif; color: var(--gold); margin: .3rem 0 0; }
+.gloss { color: var(--soft); margin: .1rem 0 1.4rem; }
+.lead { font-size: 1.25rem; line-height: 1.5; margin: 0 0 1.8rem; max-width: 30ch; }
+.go { display: inline-block; background: var(--cream); color: #12303a; font-weight: 600; font-size: 1.15rem; padding: .8rem 1.6rem; border-radius: 2rem; text-decoration: none; }
+.go:hover { background: #fff; }
+.also { margin: 1.1rem 0 0; color: var(--soft); }
+video { display: block; width: 100%; height: auto; aspect-ratio: 1264 / 720; border-radius: .6rem; background: #000; }
+section { border-top: 1px solid var(--line); padding: 2.4rem 0; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; }
+ol { margin: 0; padding-left: 1.3rem; } li { margin-bottom: .5rem; }
+table { border-collapse: collapse; width: 100%; } td { padding: .45rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+td:first-child { padding-right: 1.2rem; white-space: nowrap; font-weight: 600; }
+p { max-width: 65ch; } .note { color: var(--soft); }
+footer { color: var(--soft); padding-bottom: 3rem; font-size: .95rem; }
+@media (max-width: 48rem) { .top, .two { grid-template-columns: minmax(0, 1fr); gap: 2rem; } .top { padding: 2rem 0 2.5rem; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <div>
+      <h1>KOI</h1>
+      <p class="saying" lang="zh-Hans">游鱼出听</p>
+      <p class="gloss">the swimming fish come out to listen</p>
+      <p class="lead">Sing, and koi come out of the dark water to sing with you.</p>
+      <a class="go" href="play/">Play it in your browser</a>
+      <p class="also">Or <a href="https://github.com/ephemeralwaves/koi-fm1/releases/latest">download it</a> for the M-VAVE FM-1.</p>
+    </div>
+    <video controls playsinline preload="none" poster="poster.jpg" src="koi.mp4" aria-label="KOI on a real FM-1, 20 seconds, with sound"></video>
+  </div>
+
+  <section class="two">
+    <div>
+      <h2>How to start</h2>
+      <ol>
+        <li>Put headphones on, so the microphone doesn't hear the koi.</li>
+        <li>Press <b>Switch on</b>.</li>
+        <li>Press <b>Use microphone</b> and allow it. No microphone? The keys play too.</li>
+        <li>Hum one long note, then stop and listen.</li>
+      </ol>
+      <p class="note">Your voice stays in your browser. Nothing is recorded or sent.</p>
+    </div>
+    <div>
+      <h2>On a computer keyboard</h2>
+      <table>
+        <tr><td>Q to I, A to K</td><td>the white keys</td></tr>
+        <tr><td>1, 2, 3</td><td>the chord the pond answers with: major, minor, pentatonic</td></tr>
+        <tr><td>4 to 0</td><td>the other black keys</td></tr>
+        <tr><td>O, P</td><td>REC (hold to loop) and PLAY</td></tr>
+        <tr><td>Z, X</td><td>an octave down or up</td></tr>
+      </table>
+      <p class="note">Click a key on the panel first. Drag a knob to turn it: PRESET changes the koi, ALGORITHM the instrument.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>The real thing</h2>
+    <p>KOI is free, open firmware for the M-VAVE FM-1, a small synth. This page runs the same code. On the FM-1 you sing into a microphone on a USB sound card. The <a href="https://github.com/ephemeralwaves/koi-fm1#readme">guide</a> explains every button and knob, and what you need.</p>
+  </section>
+</main>
+<footer>
+  <p>GPL-3.0. <a href="https://github.com/ephemeralwaves/koi-fm1">Source code and credits</a>. The playable panel is <a href="https://github.com/charlesvestal/fm1-base">fm1-base</a>'s, by Charles Vestal (MPL-2.0). Lettering: <a href="fonts/OFL.txt">Barlow</a> (OFL 1.1). An independent project, not made by M-VAVE.</p>
+</footer>
+</body>
+</html>
