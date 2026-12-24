@@ -19,6 +19,10 @@ each koi is a voice.
 
 **Status: first release, 0.1.** Tested on a real FM-1 with the 0x856014 flash chip.
 
+[![KOI on the FM-1: two koi swim under the moon as it hears a voice](docs/koi.webp)](docs/koi.mp4)
+
+**[Watch the video with sound](docs/koi.mp4)** (20 seconds)
+
 ![Four moments in the pond: the koi swims under the moon while raindrops fall for the pond's answers](docs/pond.png)
 
 **Contents:** [Quick start](#quick-start) · [Buttons](#buttons) · [Pages](#pages-what-every-knob-does) · [The koi](#the-koi-preset-knob) ·
